@@ -194,6 +194,7 @@ table.t tfoot td{background:var(--greenL);font-weight:700;color:var(--greenM)}
   <button class="nav-btn" id="nav-auftraege" onclick="showPage('auftraege')">📋 Aufträge</button>
   <button class="nav-btn" id="nav-assistent" onclick="showPage('assistent')">🤖 KI-Assistent</button>
   <button class="nav-btn" id="nav-buchhaltung" style="display:none" onclick="showPage('buchhaltung')">💰 Buchhaltung</button>
+  <button class="nav-btn" id="nav-kalkulator" onclick="showPage('kalkulator')">🧮 Kalkulator</button>
   <button class="nav-btn" id="nav-settings" onclick="showPage('settings')">⚙️ Einstellungen</button>
 </div>
 
@@ -204,6 +205,7 @@ table.t tfoot td{background:var(--greenL);font-weight:700;color:var(--greenM)}
 <div class="page" id="page-auftraege"></div>
 <div class="page" id="page-assistent"></div>
 <div class="page" id="page-buchhaltung"></div>
+<div class="page" id="page-kalkulator"></div>
 <div class="page" id="page-settings"></div>
 
 <div class="modal-bg" id="m-fahrt">
@@ -496,6 +498,7 @@ function renderPage(p) {
   else if(p==='assistent') renderAssistent();
   else if(p==='buchhaltung') renderBuchhaltung();
   else if(p==='settings') renderSettings();
+  else if(p==='kalkulator') renderKalkulator();
 }
 
 function renderDashboard() {
@@ -1600,6 +1603,512 @@ async function bKiAnalyse() {
 document.addEventListener('keydown',e=>{const ls=document.getElementById('login-screen');if(e.key==='Enter'&&ls?.classList.contains('show'))doLogin();});
 renderPage('dashboard');
 checkSession();
+
+// ============================================================
+// AUFTRAGS-KALKULATOR
+// ============================================================
+
+function renderKalkulator() {
+  const pg = document.getElementById('page-kalkulator');
+  if(!pg) return;
+
+  pg.innerHTML = `
+<div style="max-width:900px;margin:0 auto;padding:14px">
+
+<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:16px">
+  <h2 style="font-size:18px;font-weight:700;color:var(--grey)">🧮 Auftrags-Kalkulator</h2>
+  <div style="display:flex;gap:8px">
+    <button class="btn btn-green" onclick="calcTyp='reinigung';renderKalkulator()">🧹 Reinigung</button>
+    <button class="btn btn-blue" onclick="calcTyp='inspektion';renderKalkulator()">🔍 Inspektion</button>
+  </div>
+</div>
+
+<div style="background:linear-gradient(135deg,${calcTyp==='reinigung'?'#1D6A3E,#2E7D32':'#1565C0,#1976D2'});color:#fff;border-radius:12px;padding:14px 18px;margin-bottom:14px;font-size:13px;font-weight:600">
+  ${calcTyp==='reinigung'?'🧹 Reinigungsauftrag':'🔍 Inspektionsauftrag'} — Kostenrechner
+</div>
+
+<div class="g2">
+
+<!-- LINKE SPALTE: Eingaben -->
+<div>
+
+  <!-- AUFTRAGSDATEN -->
+  <div class="card">
+    <div class="card-title">📋 Auftragsdaten</div>
+    <div class="field" style="margin-bottom:8px">
+      <label>Kundenname</label>
+      <input type="text" id="kk-kunde" value="${calcData.kunde}" onchange="calcData.kunde=this.value" />
+    </div>
+    <div class="field" style="margin-bottom:8px">
+      <label>Objekt / Anlage</label>
+      <input type="text" id="kk-objekt" value="${calcData.objekt}" onchange="calcData.objekt=this.value" />
+    </div>
+    <div class="g2">
+      <div class="field">
+        <label>Fläche (m²)</label>
+        <input type="number" id="kk-flaeche" value="${calcData.flaeche}" min="0" onchange="calcData.flaeche=parseFloat(this.value)||0;updateKalk()" />
+      </div>
+      <div class="field">
+        <label>Schwierigkeitsgrad</label>
+        <select id="kk-schwierigkeit" onchange="calcData.schwierigkeit=this.value;updateKalk()">
+          <option value="einfach" ${calcData.schwierigkeit==='einfach'?'selected':''}>Einfach (flach)</option>
+          <option value="mittel" ${calcData.schwierigkeit==='mittel'?'selected':''}>Mittel (leichte Neigung)</option>
+          <option value="schwer" ${calcData.schwierigkeit==='schwer'?'selected':''}>Schwer (Schrägdach)</option>
+          <option value="extrem" ${calcData.schwierigkeit==='extrem'?'selected':''}>Extrem (komplex)</option>
+        </select>
+      </div>
+    </div>
+  </div>
+
+  <!-- PERSONAL -->
+  <div class="card">
+    <div class="card-title" style="color:#1976D2">👥 Personalkosten</div>
+    <div class="g2" style="margin-bottom:8px">
+      <div class="field">
+        <label>Mitarbeiter (Anzahl)</label>
+        <input type="number" id="kk-ma" value="${calcData.mitarbeiter}" min="1" max="5" onchange="calcData.mitarbeiter=parseInt(this.value)||1;updateKalk()" />
+      </div>
+      <div class="field">
+        <label>Einsatzzeit (Stunden)</label>
+        <input type="number" id="kk-stunden" value="${calcData.stunden}" min="0.5" step="0.5" onchange="calcData.stunden=parseFloat(this.value)||1;updateKalk()" />
+      </div>
+    </div>
+    <div class="g2" style="margin-bottom:8px">
+      <div class="field">
+        <label>Stundenlohn brutto (€)</label>
+        <input type="number" id="kk-lohn" value="${calcData.stundenlohn}" min="0" step="0.5" onchange="calcData.stundenlohn=parseFloat(this.value)||14;updateKalk()" />
+      </div>
+      <div class="field">
+        <label>Lohnnebenkosten (%)</label>
+        <input type="number" id="kk-lnk" value="${calcData.lnk}" min="0" max="100" onchange="calcData.lnk=parseFloat(this.value)||20;updateKalk()" />
+      </div>
+    </div>
+    <div class="field">
+      <label>Vorbereitungszeit (Stunden)</label>
+      <input type="number" id="kk-vorbereitung" value="${calcData.vorbereitung}" min="0" step="0.5" onchange="calcData.vorbereitung=parseFloat(this.value)||0;updateKalk()" />
+    </div>
+  </div>
+
+  <!-- FAHRT -->
+  <div class="card">
+    <div class="card-title" style="color:#1976D2">🚗 Fahrtkosten</div>
+    <div class="g2" style="margin-bottom:8px">
+      <div class="field">
+        <label>Einfache Strecke (km)</label>
+        <input type="number" id="kk-km" value="${calcData.km}" min="0" onchange="calcData.km=parseFloat(this.value)||0;updateKalk()" />
+      </div>
+      <div class="field">
+        <label>Kostensatz (€/km)</label>
+        <input type="number" id="kk-kmrate" value="${calcData.kmRate}" min="0" step="0.05" onchange="calcData.kmRate=parseFloat(this.value)||0.35;updateKalk()" />
+      </div>
+    </div>
+    <div class="g2">
+      <div class="field">
+        <label>Fahrzeit gesamt (Std)</label>
+        <input type="number" id="kk-fahrzeit" value="${calcData.fahrzeit}" min="0" step="0.5" onchange="calcData.fahrzeit=parseFloat(this.value)||0;updateKalk()" />
+      </div>
+      <div class="field">
+        <label>Parkgebühren / Maut (€)</label>
+        <input type="number" id="kk-parken" value="${calcData.parken}" min="0" step="1" onchange="calcData.parken=parseFloat(this.value)||0;updateKalk()" />
+      </div>
+    </div>
+  </div>
+
+  <!-- DROHNE & EQUIPMENT -->
+  <div class="card">
+    <div class="card-title" style="color:#1976D2">🚁 Drohne & Equipment</div>
+    <div class="g2" style="margin-bottom:8px">
+      <div class="field">
+        <label>Flugzeit (Stunden)</label>
+        <input type="number" id="kk-flug" value="${calcData.flugzeit}" min="0" step="0.5" onchange="calcData.flugzeit=parseFloat(this.value)||1;updateKalk()" />
+      </div>
+      <div class="field">
+        <label>Drohne Abschreibung (€/Std)</label>
+        <input type="number" id="kk-drate" value="${calcData.drohneRate}" min="0" step="0.5" onchange="calcData.drohneRate=parseFloat(this.value)||3.67;updateKalk()" />
+      </div>
+    </div>
+    <div class="g2" style="margin-bottom:8px">
+      <div class="field">
+        <label>Akkuverschleiß (€/Einsatz)</label>
+        <input type="number" id="kk-akku" value="${calcData.akku}" min="0" onchange="calcData.akku=parseFloat(this.value)||25;updateKalk()" />
+      </div>
+      <div class="field">
+        <label>Wartung/Verschleiß (€)</label>
+        <input type="number" id="kk-wartung" value="${calcData.wartung}" min="0" onchange="calcData.wartung=parseFloat(this.value)||15;updateKalk()" />
+      </div>
+    </div>
+    ${calcTyp==='reinigung'?`
+    <div class="g2" style="margin-bottom:8px">
+      <div class="field">
+        <label>Reinigungsmittel (€)</label>
+        <input type="number" id="kk-material" value="${calcData.material}" min="0" onchange="calcData.material=parseFloat(this.value)||20;updateKalk()" />
+      </div>
+      <div class="field">
+        <label>Hochdruckreiniger (€/Einsatz)</label>
+        <input type="number" id="kk-hdr" value="${calcData.hdr}" min="0" onchange="calcData.hdr=parseFloat(this.value)||15;updateKalk()" />
+      </div>
+    </div>
+    <div class="field">
+      <label>Filtrationssystem (€/Einsatz)</label>
+      <input type="number" id="kk-filter" value="${calcData.filter}" min="0" onchange="calcData.filter=parseFloat(this.value)||10;updateKalk()" />
+    </div>`:''}
+  </div>
+
+  <!-- GENEHMIGUNGEN & VERWALTUNG -->
+  <div class="card">
+    <div class="card-title" style="color:#1976D2">📄 Genehmigungen & Verwaltung</div>
+    <div class="g2" style="margin-bottom:8px">
+      <div class="field">
+        <label>Drohnenflug-Genehmigung (€)</label>
+        <input type="number" id="kk-genehmigung" value="${calcData.genehmigung}" min="0" onchange="calcData.genehmigung=parseFloat(this.value)||80;updateKalk()" />
+      </div>
+      <div class="field">
+        <label>Verwaltungsaufwand (Std)</label>
+        <input type="number" id="kk-admin" value="${calcData.adminStunden}" min="0" step="0.5" onchange="calcData.adminStunden=parseFloat(this.value)||1;updateKalk()" />
+      </div>
+    </div>
+  </div>
+
+  <!-- FIXKOSTEN ANTEIL -->
+  <div class="card">
+    <div class="card-title" style="color:#1976D2">📊 Fixkosten-Anteil (monatlich)</div>
+    <div style="font-size:11px;color:var(--muted);margin-bottom:8px">Wird auf Aufträge pro Monat aufgeteilt</div>
+    <div class="g2" style="margin-bottom:8px">
+      <div class="field">
+        <label>Aufträge/Monat (gesamt)</label>
+        <input type="number" id="kk-auftraege" value="${calcData.auftraegeMonat}" min="1" onchange="calcData.auftraegeMonat=parseInt(this.value)||1;updateKalk()" />
+      </div>
+      <div class="field">
+        <label>Krankenversicherung (€/Mon)</label>
+        <input type="number" id="kk-kv" value="${calcData.kv}" min="0" onchange="calcData.kv=parseFloat(this.value)||413;updateKalk()" />
+      </div>
+    </div>
+    <div class="g2" style="margin-bottom:8px">
+      <div class="field">
+        <label>Fahrzeugversicherungen (€/Mon)</label>
+        <input type="number" id="kk-fv" value="${calcData.fv}" min="0" onchange="calcData.fv=parseFloat(this.value)||370;updateKalk()" />
+      </div>
+      <div class="field">
+        <label>Buchhaltung/Steuerberater (€/Mon)</label>
+        <input type="number" id="kk-buch" value="${calcData.buchkosten}" min="0" onchange="calcData.buchkosten=parseFloat(this.value)||350;updateKalk()" />
+      </div>
+    </div>
+    <div class="g2" style="margin-bottom:8px">
+      <div class="field">
+        <label>Software/Lizenzen (€/Mon)</label>
+        <input type="number" id="kk-sw" value="${calcData.software}" min="0" onchange="calcData.software=parseFloat(this.value)||215;updateKalk()" />
+      </div>
+      <div class="field">
+        <label>Sonstige Fixkosten (€/Mon)</label>
+        <input type="number" id="kk-fix" value="${calcData.sonstigeFix}" min="0" onchange="calcData.sonstigeFix=parseFloat(this.value)||100;updateKalk()" />
+      </div>
+    </div>
+  </div>
+
+  <!-- MARGE -->
+  <div class="card">
+    <div class="card-title" style="color:var(--greenM)">💰 Marge & Preis</div>
+    <div class="g2">
+      <div class="field">
+        <label>Gewünschte Marge (%)</label>
+        <input type="number" id="kk-marge" value="${calcData.marge}" min="0" max="200" onchange="calcData.marge=parseFloat(this.value)||30;updateKalk()" />
+      </div>
+      <div class="field">
+        <label>Rabatt / Sonderpreis (€)</label>
+        <input type="number" id="kk-rabatt" value="${calcData.rabatt}" min="0" onchange="calcData.rabatt=parseFloat(this.value)||0;updateKalk()" />
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<!-- RECHTE SPALTE: Ergebnis -->
+<div>
+  <div id="kalk-result" style="position:sticky;top:120px">
+    <!-- filled by updateKalk() -->
+  </div>
+</div>
+
+</div>
+</div>`;
+
+  updateKalk();
+}
+
+function updateKalk() {
+  // Personalkosten
+  const gesamtStunden = (calcData.stunden + calcData.vorbereitung + calcData.fahrzeit + calcData.adminStunden) * calcData.mitarbeiter;
+  const lohnFaktor = 1 + (calcData.lnk / 100);
+  const personalkosten = calcData.mitarbeiter * (calcData.stunden + calcData.vorbereitung) * calcData.stundenlohn * lohnFaktor;
+  const fahrzeitKosten = calcData.mitarbeiter * calcData.fahrzeit * calcData.stundenlohn * lohnFaktor;
+  const adminKosten = calcData.adminStunden * calcData.stundenlohn * lohnFaktor;
+
+  // Fahrtkosten
+  const fahrtkosten = calcData.km * 2 * calcData.kmRate; // hin und zurück
+  const gesamtFahrt = fahrtkosten + calcData.parken;
+
+  // Drohne
+  const drohneAbs = calcData.flugzeit * calcData.drohneRate;
+  const drohneGesamt = drohneAbs + calcData.akku + calcData.wartung;
+
+  // Equipment (nur Reinigung)
+  const equipment = calcTyp === 'reinigung'
+    ? (calcData.material + calcData.hdr + calcData.filter)
+    : 0;
+
+  // Genehmigungen & Admin
+  const genAdmin = calcData.genehmigung + adminKosten;
+
+  // Fixkosten Anteil
+  const fixTotal = (calcData.kv + calcData.fv + calcData.buchkosten + calcData.software + calcData.sonstigeFix) / calcData.auftraegeMonat;
+
+  // Schwierigkeitszuschlag
+  const schwZuschlag = {einfach:0, mittel:0.1, schwer:0.2, extrem:0.35}[calcData.schwierigkeit] || 0;
+
+  // Gesamtkosten
+  const basiskosten = personalkosten + fahrzeitKosten + gesamtFahrt + drohneGesamt + equipment + genAdmin + fixTotal;
+  const kosten = basiskosten * (1 + schwZuschlag);
+
+  // Verkaufspreis
+  const nettoPreis = kosten * (1 + calcData.marge / 100) - calcData.rabatt;
+  const mwst = nettoPreis * 0.19;
+  const bruttoPreis = nettoPreis + mwst;
+  const gewinn = nettoPreis - kosten;
+  const roi = kosten > 0 ? (gewinn / kosten * 100) : 0;
+
+  const fmtE = v => (parseFloat(v)||0).toLocaleString('de-DE',{minimumFractionDigits:2,maximumFractionDigits:2})+' €';
+  const fmtP = v => (parseFloat(v)||0).toFixed(1)+'%';
+
+  const resultEl = document.getElementById('kalk-result');
+  if(!resultEl) return;
+
+  resultEl.innerHTML = `
+  <!-- KOSTENAUFSTELLUNG -->
+  <div class="card" style="margin-bottom:10px">
+    <div class="card-title">📊 Kostenaufstellung</div>
+
+    <div style="font-size:12px;margin-bottom:8px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.05em">Personal</div>
+    <div style="display:flex;justify-content:space-between;font-size:12px;padding:3px 0;border-bottom:1px solid var(--border)">
+      <span>Mitarbeiter ${calcData.mitarbeiter}× ${calcData.stunden}h × ${calcData.stundenlohn}€ + LNK ${calcData.lnk}%</span>
+      <span style="font-weight:600">${fmtE(personalkosten)}</span>
+    </div>
+    ${calcData.vorbereitung > 0 ? `<div style="display:flex;justify-content:space-between;font-size:12px;padding:3px 0;border-bottom:1px solid var(--border)"><span>Vorbereitungszeit ${calcData.vorbereitung}h</span><span style="font-weight:600">${fmtE(calcData.mitarbeiter * calcData.vorbereitung * calcData.stundenlohn * lohnFaktor)}</span></div>` : ''}
+    <div style="display:flex;justify-content:space-between;font-size:12px;padding:3px 0;border-bottom:1px solid var(--border)">
+      <span>Fahrzeit ${calcData.fahrzeit}h × ${calcData.mitarbeiter} MA</span>
+      <span style="font-weight:600">${fmtE(fahrzeitKosten)}</span>
+    </div>
+
+    <div style="font-size:12px;margin:10px 0 6px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.05em">Fahrt</div>
+    <div style="display:flex;justify-content:space-between;font-size:12px;padding:3px 0;border-bottom:1px solid var(--border)">
+      <span>Kraftstoff ${calcData.km*2} km × ${calcData.kmRate}€/km</span>
+      <span style="font-weight:600">${fmtE(fahrtkosten)}</span>
+    </div>
+    ${calcData.parken > 0 ? `<div style="display:flex;justify-content:space-between;font-size:12px;padding:3px 0;border-bottom:1px solid var(--border)"><span>Parken / Maut</span><span style="font-weight:600">${fmtE(calcData.parken)}</span></div>` : ''}
+
+    <div style="font-size:12px;margin:10px 0 6px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.05em">Drohne M400</div>
+    <div style="display:flex;justify-content:space-between;font-size:12px;padding:3px 0;border-bottom:1px solid var(--border)">
+      <span>Abschreibung ${calcData.flugzeit}h × ${calcData.drohneRate}€/h</span>
+      <span style="font-weight:600">${fmtE(drohneAbs)}</span>
+    </div>
+    <div style="display:flex;justify-content:space-between;font-size:12px;padding:3px 0;border-bottom:1px solid var(--border)">
+      <span>Akkuverschleiß</span>
+      <span style="font-weight:600">${fmtE(calcData.akku)}</span>
+    </div>
+    <div style="display:flex;justify-content:space-between;font-size:12px;padding:3px 0;border-bottom:1px solid var(--border)">
+      <span>Wartung & Ersatzteile</span>
+      <span style="font-weight:600">${fmtE(calcData.wartung)}</span>
+    </div>
+
+    ${calcTyp==='reinigung' ? `
+    <div style="font-size:12px;margin:10px 0 6px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.05em">Equipment (Reinigung)</div>
+    <div style="display:flex;justify-content:space-between;font-size:12px;padding:3px 0;border-bottom:1px solid var(--border)">
+      <span>Reinigungsmittel</span><span style="font-weight:600">${fmtE(calcData.material)}</span>
+    </div>
+    <div style="display:flex;justify-content:space-between;font-size:12px;padding:3px 0;border-bottom:1px solid var(--border)">
+      <span>Hochdruckreiniger Verschleiß</span><span style="font-weight:600">${fmtE(calcData.hdr)}</span>
+    </div>
+    <div style="display:flex;justify-content:space-between;font-size:12px;padding:3px 0;border-bottom:1px solid var(--border)">
+      <span>Filtrationssystem</span><span style="font-weight:600">${fmtE(calcData.filter)}</span>
+    </div>` : ''}
+
+    <div style="font-size:12px;margin:10px 0 6px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.05em">Genehmigungen & Verwaltung</div>
+    <div style="display:flex;justify-content:space-between;font-size:12px;padding:3px 0;border-bottom:1px solid var(--border)">
+      <span>Drohnenflug-Genehmigung</span><span style="font-weight:600">${fmtE(calcData.genehmigung)}</span>
+    </div>
+    <div style="display:flex;justify-content:space-between;font-size:12px;padding:3px 0;border-bottom:1px solid var(--border)">
+      <span>Verwaltungsaufwand ${calcData.adminStunden}h</span><span style="font-weight:600">${fmtE(adminKosten)}</span>
+    </div>
+
+    <div style="font-size:12px;margin:10px 0 6px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.05em">Fixkosten-Anteil (1/${calcData.auftraegeMonat} Monat)</div>
+    <div style="display:flex;justify-content:space-between;font-size:12px;padding:3px 0;border-bottom:1px solid var(--border)">
+      <span>Krankenversicherung</span><span style="font-weight:600">${fmtE(calcData.kv/calcData.auftraegeMonat)}</span>
+    </div>
+    <div style="display:flex;justify-content:space-between;font-size:12px;padding:3px 0;border-bottom:1px solid var(--border)">
+      <span>Fahrzeugversicherungen</span><span style="font-weight:600">${fmtE(calcData.fv/calcData.auftraegeMonat)}</span>
+    </div>
+    <div style="display:flex;justify-content:space-between;font-size:12px;padding:3px 0;border-bottom:1px solid var(--border)">
+      <span>Buchhaltung / Steuerberater</span><span style="font-weight:600">${fmtE(calcData.buchkosten/calcData.auftraegeMonat)}</span>
+    </div>
+    <div style="display:flex;justify-content:space-between;font-size:12px;padding:3px 0;border-bottom:1px solid var(--border)">
+      <span>Software & Lizenzen</span><span style="font-weight:600">${fmtE(calcData.software/calcData.auftraegeMonat)}</span>
+    </div>
+    <div style="display:flex;justify-content:space-between;font-size:12px;padding:3px 0;border-bottom:1px solid var(--border)">
+      <span>Sonstige Fixkosten</span><span style="font-weight:600">${fmtE(calcData.sonstigeFix/calcData.auftraegeMonat)}</span>
+    </div>
+
+    ${schwZuschlag > 0 ? `
+    <div style="font-size:12px;margin:10px 0 6px;font-weight:600;color:var(--amber);text-transform:uppercase;letter-spacing:.05em">Schwierigkeitszuschlag</div>
+    <div style="display:flex;justify-content:space-between;font-size:12px;padding:3px 0;border-bottom:1px solid var(--border)">
+      <span>${calcData.schwierigkeit} (+${(schwZuschlag*100).toFixed(0)}%)</span><span style="font-weight:600;color:var(--amber)">${fmtE(basiskosten*schwZuschlag)}</span>
+    </div>` : ''}
+
+    <div style="display:flex;justify-content:space-between;font-size:13px;padding:8px 0;margin-top:4px;font-weight:700;border-top:2px solid var(--border)">
+      <span>Gesamtkosten</span><span style="color:var(--red)">${fmtE(kosten)}</span>
+    </div>
+  </div>
+
+  <!-- PREISEMPFEHLUNG -->
+  <div class="card" style="background:linear-gradient(135deg,#0D2E18,#0A1929);border-color:var(--greenB)">
+    <div class="card-title" style="color:var(--greenM);border-color:var(--greenB)">💰 Preisempfehlung</div>
+
+    <div style="display:flex;justify-content:space-between;font-size:12px;padding:5px 0;border-bottom:1px solid var(--greenB)">
+      <span style="color:var(--muted)">Selbstkosten</span>
+      <span style="font-weight:600;color:var(--text)">${fmtE(kosten)}</span>
+    </div>
+    <div style="display:flex;justify-content:space-between;font-size:12px;padding:5px 0;border-bottom:1px solid var(--greenB)">
+      <span style="color:var(--muted)">Marge ${calcData.marge}%</span>
+      <span style="font-weight:600;color:var(--greenM)">+ ${fmtE(gewinn)}</span>
+    </div>
+    ${calcData.rabatt > 0 ? `<div style="display:flex;justify-content:space-between;font-size:12px;padding:5px 0;border-bottom:1px solid var(--greenB)"><span style="color:var(--muted)">Rabatt</span><span style="font-weight:600;color:var(--red)">- ${fmtE(calcData.rabatt)}</span></div>` : ''}
+    <div style="display:flex;justify-content:space-between;font-size:12px;padding:5px 0;border-bottom:1px solid var(--greenB)">
+      <span style="color:var(--muted)">Netto-Preis</span>
+      <span style="font-weight:600;color:var(--text)">${fmtE(nettoPreis)}</span>
+    </div>
+    <div style="display:flex;justify-content:space-between;font-size:12px;padding:5px 0;border-bottom:1px solid var(--greenB)">
+      <span style="color:var(--muted)">MwSt. 19%</span>
+      <span style="font-weight:600;color:var(--text)">${fmtE(mwst)}</span>
+    </div>
+
+    <div style="display:flex;justify-content:space-between;font-size:20px;padding:12px 0 6px;font-weight:700">
+      <span style="color:#fff">BRUTTO-PREIS</span>
+      <span style="color:var(--greenM)">${fmtE(bruttoPreis)}</span>
+    </div>
+
+    <div class="g2" style="margin-top:6px">
+      <div style="background:rgba(255,255,255,.05);border-radius:8px;padding:10px;text-align:center">
+        <div style="font-size:11px;color:var(--muted)">Gewinn netto</div>
+        <div style="font-size:16px;font-weight:700;color:${gewinn>=0?'var(--greenM)':'var(--red)'}">${fmtE(gewinn)}</div>
+      </div>
+      <div style="background:rgba(255,255,255,.05);border-radius:8px;padding:10px;text-align:center">
+        <div style="font-size:11px;color:var(--muted)">ROI</div>
+        <div style="font-size:16px;font-weight:700;color:${roi>=20?'var(--greenM)':roi>=0?'var(--amber)':'var(--red)'}">${fmtP(roi)}</div>
+      </div>
+    </div>
+
+    <!-- Ampel -->
+    <div style="margin-top:12px;padding:10px 14px;border-radius:8px;background:${roi>=30?'var(--greenL)':roi>=15?'var(--amberL)':'var(--redL)'};border:1px solid ${roi>=30?'var(--greenB)':roi>=15?'var(--amberB)':'var(--redB)'}">
+      <div style="font-size:13px;font-weight:700;color:${roi>=30?'var(--greenM)':roi>=15?'var(--amber)':'var(--red)'}">
+        ${roi>=30?'✅ Sehr profitabel':roi>=15?'⚠️ Akzeptabel — Preis prüfen':'❌ Nicht profitabel — Preis erhöhen!'}
+      </div>
+      <div style="font-size:11px;color:var(--muted);margin-top:3px">
+        ${roi>=30?'Auftrag lohnt sich — gut verhandelt!':roi>=15?'Marge knapp — prüfe ob Kosten reduzierbar.':'Selbstkosten übersteigen den Preis. Mindestens '+fmtE(kosten*1.15)+' Netto verlangen.'}
+      </div>
+    </div>
+
+    <div style="display:flex;gap:8px;margin-top:12px">
+      <button class="btn btn-green" style="flex:1" onclick="kalkExportPDF()">🖨 Angebot drucken</button>
+      <button class="btn btn-grey btn-sm" onclick="kalkReset()">↺ Reset</button>
+    </div>
+  </div>
+
+  <!-- STUNDENPREIS INFO -->
+  <div class="card" style="margin-top:10px">
+    <div class="card-title">⏱ Stundensatz-Übersicht</div>
+    <div style="display:flex;justify-content:space-between;font-size:12px;padding:3px 0;border-bottom:1px solid var(--border)">
+      <span>Effektiver Stundensatz (netto)</span>
+      <span style="font-weight:600;color:var(--blue)">${fmtE(nettoPreis / (gesamtStunden||1))}</span>
+    </div>
+    <div style="display:flex;justify-content:space-between;font-size:12px;padding:3px 0;border-bottom:1px solid var(--border)">
+      <span>Kosten pro m² ${calcData.flaeche>0?'('+calcData.flaeche+' m²)':''}</span>
+      <span style="font-weight:600;color:var(--blue)">${calcData.flaeche>0?fmtE(nettoPreis/calcData.flaeche)+'/m²':'–'}</span>
+    </div>
+    <div style="display:flex;justify-content:space-between;font-size:12px;padding:3px 0">
+      <span>Gesamte Einsatzzeit</span>
+      <span style="font-weight:600">${gesamtStunden.toFixed(1)} Stunden</span>
+    </div>
+  </div>`;
+}
+
+function kalkReset() {
+  calcData = {...calcDefaults};
+  renderKalkulator();
+}
+
+function kalkExportPDF() {
+  const d = calcData;
+  const fmtE = v => (parseFloat(v)||0).toLocaleString('de-DE',{minimumFractionDigits:2,maximumFractionDigits:2})+' €';
+  const lohnFaktor = 1 + (d.lnk/100);
+  const personalkosten = d.mitarbeiter * (d.stunden+d.vorbereitung) * d.stundenlohn * lohnFaktor;
+  const fahrtkosten = d.km*2*d.kmRate + d.parken;
+  const drohne = d.flugzeit*d.drohneRate + d.akku + d.wartung;
+  const equipment = calcTyp==='reinigung'?(d.material+d.hdr+d.filter):0;
+  const fixAnteil = (d.kv+d.fv+d.buchkosten+d.software+d.sonstigeFix)/d.auftraegeMonat;
+  const kosten = (personalkosten + fahrtkosten + drohne + equipment + d.genehmigung + fixAnteil) * (1+({einfach:0,mittel:0.1,schwer:0.2,extrem:0.35}[d.schwierigkeit]||0));
+  const netto = kosten*(1+d.marge/100)-d.rabatt;
+  const brutto = netto*1.19;
+
+  const win = window.open('','_blank');
+  win.document.write(`<!DOCTYPE html><html><head><meta charset="UTF-8"><title>Angebot DroneX360</title>
+  <style>body{font-family:Arial,sans-serif;max-width:800px;margin:0 auto;padding:30px;color:#212121}
+  h1{color:#1D6A3E;border-bottom:3px solid #1D6A3E;padding-bottom:8px}
+  h2{color:#2E75B6;font-size:14px;margin:16px 0 6px}
+  table{width:100%;border-collapse:collapse;font-size:12px;margin-bottom:12px}
+  td{padding:5px 8px;border:1px solid #e0e0e0}tr:nth-child(even) td{background:#f5f5f5}
+  .total{font-weight:700;font-size:14px;background:#E8F5E9!important;color:#1D6A3E}
+  .footer{margin-top:40px;padding-top:10px;border-top:1px solid #ccc;font-size:10px;color:#666;text-align:center}
+  </style></head><body>
+  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:20px">
+    <div><div style="font-size:20px;font-weight:700;color:#1D6A3E">DRONEX 360</div><div style="font-size:11px;color:#666">Drohnen-Dienstleistungen</div></div>
+    <div style="text-align:right;font-size:11px"><strong>Kostenübersicht</strong><br>${calcTyp==='reinigung'?'Reinigungsauftrag':'Inspektionsauftrag'}<br>${new Date().toLocaleDateString('de-DE')}</div>
+  </div>
+  <h1>Auftrags-Kalkulation</h1>
+  ${d.kunde?'<p><strong>Kunde:</strong> '+d.kunde+'</p>':''}
+  ${d.objekt?'<p><strong>Objekt:</strong> '+d.objekt+'</p>':''}
+  <h2>Kostenaufstellung</h2>
+  <table>
+    <tr><td>Personal (${d.mitarbeiter} MA × ${d.stunden}h)</td><td style="text-align:right">${fmtE(personalkosten)}</td></tr>
+    <tr><td>Fahrtkosten (${d.km*2} km)</td><td style="text-align:right">${fmtE(fahrtkosten)}</td></tr>
+    <tr><td>Drohne M400 (Abschreibung + Verschleiß)</td><td style="text-align:right">${fmtE(drohne)}</td></tr>
+    ${calcTyp==='reinigung'?'<tr><td>Equipment (Reinigung)</td><td style="text-align:right">'+fmtE(equipment)+'</td></tr>':''}
+    <tr><td>Genehmigungen</td><td style="text-align:right">${fmtE(d.genehmigung)}</td></tr>
+    <tr><td>Fixkosten-Anteil</td><td style="text-align:right">${fmtE(fixAnteil)}</td></tr>
+    <tr><td>Gesamtkosten</td><td style="text-align:right;font-weight:700">${fmtE(kosten)}</td></tr>
+  </table>
+  <h2>Preisberechnung</h2>
+  <table>
+    <tr><td>Netto-Preis (inkl. ${d.marge}% Marge)</td><td style="text-align:right">${fmtE(netto)}</td></tr>
+    <tr><td>MwSt. 19%</td><td style="text-align:right">${fmtE(netto*0.19)}</td></tr>
+    <tr class="total"><td>Brutto-Gesamtpreis</td><td style="text-align:right">${fmtE(brutto)}</td></tr>
+  </table>
+  <div class="footer">Dronex360 UG | Griesheimer Str. 48a, 77652 Offenburg | Tel: 0176 63417459 | hello@dronex-360.com | HRB 733050 | USt-ID: DE454000919</div>
+  </body></html>`);
+  win.document.close();
+  setTimeout(()=>win.print(), 500);
+}
+
+const calcDefaults = {
+  kunde:'', objekt:'', flaeche:0, schwierigkeit:'einfach',
+  mitarbeiter:1, stunden:4, stundenlohn:14, lnk:20, vorbereitung:0.5,
+  km:50, kmRate:0.35, fahrzeit:1, parken:0,
+  flugzeit:2, drohneRate:3.67, akku:25, wartung:15,
+  material:20, hdr:15, filter:10,
+  genehmigung:80, adminStunden:1,
+  auftraegeMonat:1, kv:413, fv:370, buchkosten:350, software:215, sonstigeFix:100,
+  marge:30, rabatt:0
+};
+let calcData = {...calcDefaults};
+let calcTyp = 'reinigung';
+
 </script>
 </body>
 </html>
