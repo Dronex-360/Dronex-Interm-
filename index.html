@@ -313,6 +313,8 @@ const S = {
   set vehicles(v){ localStorage.setItem('dx_vehicles', JSON.stringify(v)); },
   get activeUser(){ return localStorage.getItem('dx_user') || ''; },
   set activeUser(v){ localStorage.setItem('dx_user', v); },
+  get vertriebler(){ return JSON.parse(localStorage.getItem('dx_vertriebler') || '[]'); },
+  set vertriebler(v){ localStorage.setItem('dx_vertriebler', JSON.stringify(v)); },
   get vehicleRegs(){ return JSON.parse(localStorage.getItem('dx_veh_regs') || '{}'); },
   set vehicleRegs(v){ localStorage.setItem('dx_veh_regs', JSON.stringify(v)); },
   fahrten: [], ausgaben: [], zeiten: []
@@ -1168,6 +1170,20 @@ function renderSettings() {
       +'<button class="btn btn-red btn-xs" onclick="removeVehicle(this.dataset.v)" data-v="'+esc(v)+'">×</button>'
       +'</div></div>';
   });
+  
+  // Vertriebler section
+  const vtList = S.vertriebler;
+  const vtCards = vtList.length > 0 ? vtList.map(v=>
+    '<div style="display:flex;align-items:center;justify-content:space-between;padding:7px 10px;background:var(--s2);border:1px solid var(--border);border-radius:8px;margin-bottom:6px">'
+    +'<span style="font-size:13px">'+esc(v)+'</span>'
+    +'<button class="btn btn-red btn-xs" onclick="removeVertriebler(this.dataset.v)" data-v="'+esc(v)+'">×</button>'
+    +'</div>'
+  ).join('') : '<div style="color:var(--muted);font-size:12px;padding:8px 0">Noch keine Vertriebler eingetragen.</div>';
+  html+='<div class="card"><div class="card-title">💼 Vertriebler</div>'+vtCards
+    +'<div style="display:flex;gap:8px;margin-top:8px">'
+    +'<input type="text" id="new-vt" placeholder="Name des Vertriebler…" style="flex:1;border:1.5px solid var(--border);border-radius:7px;padding:7px 10px;outline:none;background:var(--s2);color:var(--text)" onkeydown="if(event.keyCode===13)addVertriebler()"/>'
+    +'<button class="btn btn-green btn-sm" onclick="addVertriebler()">+ Hinzufügen</button>'
+    +'</div></div>';
   html+='<div class="card"><div class="card-title">🚗 Fahrzeuge & Versteuerung</div>'+_vehCards+'<div style="display:flex;gap:8px;margin-top:8px"><input type="text" id="new-veh" placeholder="Kennzeichen…" style="flex:1;border:1.5px solid var(--border);border-radius:7px;padding:7px 10px;outline:none;background:var(--s2);color:var(--text)" onkeydown="if(event.keyCode===13)addVehicle()"/><button class="btn btn-green btn-sm" onclick="addVehicle()">+ Hinzufügen</button></div></div>';
   html+='<div class="card"><div class="card-title">👥 Mitarbeiter</div><div style="margin-bottom:10px">'+S.drivers.map(d=>'<span class="chip" style="background:var(--blueL);border:1px solid var(--blueB);color:var(--blue)">'+esc(d)+'<button onclick="removeDriver(this.dataset.d)" data-d="+esc(d)+">×</button></span>').join('')+'</div><div style="display:flex;gap:8px"><input type="text" id="new-drv" placeholder="Name…" style="flex:1;border:1.5px solid var(--border);border-radius:7px;padding:7px 10px;outline:none;background:var(--s2);color:var(--text)" onkeydown="if(event.keyCode===13)addDriver()"/><button class="btn btn-blue btn-sm" onclick="addDriver()">+ Hinzufügen</button></div></div>';
   html+='</div>';
@@ -1176,6 +1192,18 @@ function renderSettings() {
 
 function addDriver(){const v=document.getElementById('new-drv')?.value.trim();if(v){const d=S.drivers;if(!d.includes(v)){d.push(v);S.drivers=d;}renderSettings();document.getElementById('new-drv').value='';}}
 function removeDriver(d){if(confirm('"'+d+'" entfernen?')){S.drivers=S.drivers.filter(x=>x!==d);renderSettings();}}
+function addVertriebler(){
+  const inp=document.getElementById('new-vt');
+  if(!inp||!inp.value.trim())return;
+  const vt=S.vertriebler;
+  if(!vt.includes(inp.value.trim())){vt.push(inp.value.trim());S.vertriebler=vt;}
+  inp.value='';
+  renderSettings();
+}
+function removeVertriebler(name){
+  S.vertriebler=S.vertriebler.filter(v=>v!==name);
+  renderSettings();
+}
 function setVehicleReg(v,reg){const r=S.vehicleRegs;r[v]=reg;S.vehicleRegs=r;renderSettings();}
 function addVehicle(){const v=document.getElementById('new-veh')?.value.trim().toUpperCase();if(v){const veh=S.vehicles;if(!veh.includes(v)){veh.push(v);S.vehicles=veh;}renderSettings();document.getElementById('new-veh').value='';}}
 function removeVehicle(v){if(confirm('"'+v+'" entfernen?')){S.vehicles=S.vehicles.filter(x=>x!==v);renderSettings();}}
@@ -1619,7 +1647,9 @@ const calcDefaults = {
   prov1Active:false, prov1Name:'', prov1Pct:'10',
   prov2Active:false, prov2Name:'', prov2Pct:'10',
   prov3Active:false, prov3Name:'', prov3Pct:'10',
-  marge:30, rabatt:0
+  marge:30, rabatt:0,
+  extraFixed: [],
+  extraVar: []
 };
 let calcData = Object.assign({}, calcDefaults);
 let calcTyp = 'reinigung';
@@ -1629,7 +1659,7 @@ function renderKalkulator() {
   if(!pg) return;
 
   const d = calcData;
-  const vertriebler = ['Nisha Mohamed','Rahman Risvi','Ishan Thareeq','M. F. Sarwari','Externer Partner'];
+  const vertriebler = S.vertriebler.length > 0 ? S.vertriebler : ['Nisha Mohamed','Rahman Risvi','Ishan Thareeq','M. F. Sarwari','Externer Partner'];
 
   function selOpts(opts, val) {
     return opts.map(o => '<option value="'+o+'"'+(o===val?' selected':'')+'>'+o+'</option>').join('');
@@ -1751,6 +1781,20 @@ function renderKalkulator() {
 </div>
 
 <div class="card">
+  <div class="card-title" style="color:var(--blue)">➕ Zusätzliche Fixkosten (pro Auftrag)</div>
+  <div style="font-size:11px;color:var(--muted);margin-bottom:8px">Einmalige Kosten die bei diesem Auftrag extra anfallen</div>
+  <div id="kk-extra-fixed"></div>
+  <button onclick="calcData.extraFixed.push({label:'',val:0});renderKalkulator()" style="width:100%;padding:6px;background:var(--s2);border:1px solid var(--blue);border-radius:6px;color:var(--blue);font-size:12px;cursor:pointer;margin-top:4px">+ Fixkosten hinzufügen</button>
+</div>
+
+<div class="card">
+  <div class="card-title" style="color:var(--amber)">➕ Zusätzliche Variable Kosten</div>
+  <div style="font-size:11px;color:var(--muted);margin-bottom:8px">Variable Sonderkosten für diesen Auftrag</div>
+  <div id="kk-extra-var"></div>
+  <button onclick="calcData.extraVar.push({label:'',val:0});renderKalkulator()" style="width:100%;padding:6px;background:var(--s2);border:1px solid var(--amberB);border-radius:6px;color:var(--amber);font-size:12px;cursor:pointer;margin-top:4px">+ Variable Kosten hinzufügen</button>
+</div>
+
+<div class="card">
   <div class="card-title" style="color:var(--greenM)">💰 Marge & Rabatt</div>
   <div class="g2">
     <div class="field"><label>Gewünschte Marge (%)</label><input type="number" id="kk-marge" value="${d.marge}" min="0" max="300" oninput="calcData.marge=parseFloat(this.value)||0;updateKalk()"/></div>
@@ -1770,6 +1814,31 @@ function renderKalkulator() {
 
 function updateKalk() {
   const d = calcData;
+
+  // Render extra fixed cost rows
+  const efEl = document.getElementById('kk-extra-fixed');
+  if(efEl) {
+    efEl.innerHTML = (d.extraFixed||[]).map((item,i)=>
+      '<div style="display:flex;align-items:center;gap:6px;margin-bottom:6px">'
+      +'<input type="text" value="'+esc(item.label)+'" placeholder="Bezeichnung" onchange="calcData.extraFixed['+i+'].label=this.value;updateKalk()" style="flex:2;border:1px solid var(--border);border-radius:6px;padding:4px 8px;font-size:11px;background:var(--s2);color:var(--text);outline:none"/>'
+      +'<input type="number" value="'+(item.val||0)+'" min="0" oninput="calcData.extraFixed['+i+'].val=parseFloat(this.value)||0;updateKalk()" style="flex:1;border:1px solid var(--border);border-radius:6px;padding:4px 8px;font-size:11px;background:var(--s2);color:var(--text);outline:none;text-align:right"/>'
+      +'<button onclick="calcData.extraFixed.splice('+i+',1);renderKalkulator()" style="background:var(--redL);border:1px solid var(--redB);color:var(--red);border-radius:5px;padding:2px 7px;cursor:pointer;font-size:11px;flex-shrink:0">×</button>'
+      +'</div>'
+    ).join('');
+  }
+
+  // Render extra var cost rows
+  const evEl = document.getElementById('kk-extra-var');
+  if(evEl) {
+    evEl.innerHTML = (d.extraVar||[]).map((item,i)=>
+      '<div style="display:flex;align-items:center;gap:6px;margin-bottom:6px">'
+      +'<input type="text" value="'+esc(item.label)+'" placeholder="Bezeichnung" onchange="calcData.extraVar['+i+'].label=this.value;updateKalk()" style="flex:2;border:1px solid var(--border);border-radius:6px;padding:4px 8px;font-size:11px;background:var(--s2);color:var(--text);outline:none"/>'
+      +'<input type="number" value="'+(item.val||0)+'" min="0" oninput="calcData.extraVar['+i+'].val=parseFloat(this.value)||0;updateKalk()" style="flex:1;border:1px solid var(--border);border-radius:6px;padding:4px 8px;font-size:11px;background:var(--s2);color:var(--text);outline:none;text-align:right"/>'
+      +'<button onclick="calcData.extraVar.splice('+i+',1);renderKalkulator()" style="background:var(--redL);border:1px solid var(--redB);color:var(--red);border-radius:5px;padding:2px 7px;cursor:pointer;font-size:11px;flex-shrink:0">×</button>'
+      +'</div>'
+    ).join('');
+  }
+
   const lohnF = 1.20;
   const pKosten = d.ma * d.std * d.lohn * lohnF;
   const ftKosten = d.ma * d.fahrzeit * d.lohn * lohnF;
@@ -1789,7 +1858,9 @@ function updateKalk() {
     subKmKosten = d.subKm * 2 * d.subKmRate;
   }
 
-  const basisMitSub = basis + schwVal + subKosten + subKmKosten;
+  const extraFixedTotal = (d.extraFixed||[]).reduce((s,i)=>s+(parseFloat(i.val)||0),0);
+  const extraVarTotal = (d.extraVar||[]).reduce((s,i)=>s+(parseFloat(i.val)||0),0);
+  const basisMitSub = basis + schwVal + subKosten + subKmKosten + extraFixedTotal + extraVarTotal;
   const nettoTemp = basisMitSub * (1 + d.marge/100) - d.rabatt;
 
   // Sub pct
@@ -1846,6 +1917,10 @@ function updateKalk() {
   <div style="display:flex;justify-content:space-between;font-size:12px;padding:3px 0;border-bottom:1px solid var(--border)"><span style="color:var(--muted)">Abschreibung ${d.flug}h + Akku + Wartung</span><span style="font-weight:600">${fmtE(drohne)}</span></div>
   <div style="font-size:10px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.05em;margin:8px 0 4px">Equipment & Verwaltung</div>
   <div style="display:flex;justify-content:space-between;font-size:12px;padding:3px 0;border-bottom:1px solid var(--border)"><span style="color:var(--muted)">Material + Genehmigung + Admin</span><span style="font-weight:600">${fmtE(equip)}</span></div>
+  ${extraFixedTotal>0?'<div style="font-size:10px;font-weight:600;color:var(--blue);text-transform:uppercase;letter-spacing:.05em;margin:8px 0 4px">Zusätzliche Fixkosten</div>'
+    +(d.extraFixed||[]).filter(i=>i.val>0).map(i=>'<div style="display:flex;justify-content:space-between;font-size:12px;padding:3px 0;border-bottom:1px solid var(--border)"><span style="color:var(--muted)">'+esc(i.label||'Extra')+'</span><span style="font-weight:600">'+fmtE(i.val)+'</span></div>').join(''):''}
+  ${extraVarTotal>0?'<div style="font-size:10px;font-weight:600;color:var(--amber);text-transform:uppercase;letter-spacing:.05em;margin:8px 0 4px">Zusätzliche Variable Kosten</div>'
+    +(d.extraVar||[]).filter(i=>i.val>0).map(i=>'<div style="display:flex;justify-content:space-between;font-size:12px;padding:3px 0;border-bottom:1px solid var(--border)"><span style="color:var(--muted)">'+esc(i.label||'Extra Var')+'</span><span style="font-weight:600;color:var(--amber)">'+fmtE(i.val)+'</span></div>').join(''):''}
   <div style="font-size:10px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.05em;margin:8px 0 4px">Fixkosten-Anteil</div>
   <div style="display:flex;justify-content:space-between;font-size:12px;padding:3px 0;border-bottom:1px solid var(--border)"><span style="color:var(--muted)">KV + Versicherungen + Buchhaltung + SW</span><span style="font-weight:600">${fmtE(fix)}</span></div>
   ${schwPct>0?`<div style="font-size:10px;font-weight:600;color:var(--amber);text-transform:uppercase;letter-spacing:.05em;margin:8px 0 4px">Schwierigkeitszuschlag +${d.schwierigkeit}%</div>
