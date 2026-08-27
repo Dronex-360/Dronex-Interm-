@@ -307,7 +307,7 @@ const ANT_KEY_DEFAULT = 'sk-ant-api03-7QZy0zGKpqxGLUpQMHwb8yzAf4JgrD0lVWyTn_IXU0
 const BUCH_B64 = '';
 
 const S = {
-  get drivers(){ return JSON.parse(localStorage.getItem('dx_drivers') || '["Ishan Thareeq","M. F. Sarwari","Rahman Risvi Mohamed"]'); },
+  get drivers(){ return JSON.parse(localStorage.getItem('dx_drivers') || '["Ishan Thareeq","Rahman Risvi Mohamed"]'); },
   set drivers(v){ localStorage.setItem('dx_drivers', JSON.stringify(v)); },
   get vehicles(){ return JSON.parse(localStorage.getItem('dx_vehicles') || '["OG X553","SWM5448","OG-DX36"]'); },
   set vehicles(v){ localStorage.setItem('dx_vehicles', JSON.stringify(v)); },
@@ -968,16 +968,60 @@ async function autoGeocode() {
   }catch(e){if(s){s.textContent='✗ Fehler';setTimeout(()=>{if(s)s.textContent='';},2000);}}
 }
 
-async function uploadFotos(auftragId,phase,input) {
-  const files=Array.from(input.files);
-  for(const file of files){
-    await new Promise(resolve=>{
-      const reader=new FileReader();
-      reader.onload=async e=>{await supaFetch('auftrag_fotos','POST',{id:uid(),auftrag_id:auftragId,phase,beschriftung:phase==='vorher'?'Vorher':phase==='nachher'?'Nachher':'Befund',bild_base64:e.target.result,ki_analyse:''});resolve();};
-      reader.readAsDataURL(file);
+async function deleteFoto(auftragId, phase, idx) {
+  if(!confirm('Foto löschen?')) return;
+  const auftrag = auftraege.find(a=>a.id===auftragId)||{};
+  const fotos = JSON.parse(auftrag.fotos||'{}');
+  if(!fotos[phase]) return;
+  // Delete from storage
+  const foto = fotos[phase][idx];
+  if(foto && foto.url) {
+    const path = foto.url.split('/auftrag-fotos/')[1];
+    if(path) await fetch(SUPA_URL+'/storage/v1/object/auftrag-fotos/'+path, {
+      method:'DELETE',
+      headers:{'apikey':SUPA_KEY,'Authorization':'Bearer '+SUPA_KEY}
     });
   }
-  input.value='';await openAuftrag(auftragId);
+  fotos[phase].splice(idx, 1);
+  await supaFetch('auftraege','PATCH',{fotos:JSON.stringify(fotos)},'?id=eq.'+auftragId);
+  await loadAuftraege();
+  await openAuftrag(auftragId);
+}
+
+async function uploadFotos(auftragId,phase,input) {
+  const files=Array.from(input.files);
+  if(!files.length) return;
+  const uploadZone = document.querySelector('.foto-upload-zone');
+  if(uploadZone) uploadZone.textContent='⏳ Wird hochgeladen...';
+  for(const file of files){
+    const ext = file.name.split('.').pop() || 'jpg';
+    const filename = auftragId+'/'+phase+'/'+Date.now()+'.'+ext;
+    const r = await fetch(SUPA_URL+'/storage/v1/object/auftrag-fotos/'+filename, {
+      method:'POST',
+      headers:{
+        'apikey':SUPA_KEY,
+        'Authorization':'Bearer '+SUPA_KEY,
+        'Content-Type':file.type||'image/jpeg',
+        'x-upsert':'true'
+      },
+      body:file
+    });
+    if(!r.ok){
+      const err=await r.text();
+      alert('Upload Fehler: '+err);
+      continue;
+    }
+    const publicUrl = SUPA_URL+'/storage/v1/object/public/auftrag-fotos/'+filename;
+    // Save URL to auftraege fotos field
+    const auftrag = auftraege.find(a=>a.id===auftragId)||{};
+    const fotos = JSON.parse(auftrag.fotos||'{}');
+    if(!fotos[phase]) fotos[phase]=[];
+    fotos[phase].push({url:publicUrl,name:file.name,ts:Date.now()});
+    await supaFetch('auftraege','PATCH',{fotos:JSON.stringify(fotos)},'?id=eq.'+auftragId);
+  }
+  input.value='';
+  await loadAuftraege();
+  await openAuftrag(auftragId);
 }
 
 async function saveBefunde(auftragId) {
@@ -1040,8 +1084,9 @@ const SICHER_HTML = '<h2 style="color:#1D6A3E;border-bottom:2px solid #1D6A3E;pa
 async function buildAuftragDetail() {
   const a=currentAuftrag;
   const fSec=(phase,label)=>{
-    const fotos=auftragFotos.filter(f=>f.phase===phase);
-    const cards=fotos.map(f=>'<div class="foto-card"><img src="'+f.bild_base64+'" alt="'+esc(f.beschriftung||phase)+'"/><div class="foto-lbl">'+esc(f.beschriftung||phase)+'</div></div>').join('');
+    const fotosObj=JSON.parse(a.fotos||'{}');
+    const fotos=(fotosObj[phase]||[]);
+    const cards=fotos.map((f,fi)=>'<div class="foto-card" style="position:relative"><img src="'+f.url+'" alt="Foto" style="width:100%;height:100px;object-fit:cover;display:block;cursor:pointer" onclick="window.open(\'' + f.url + '\',\'_blank\')"/><div class="foto-lbl">'+esc(f.name||phase)+'</div><button onclick="deleteFoto(\'' + a.id + '\',\'' + phase + '\',' + fi + ')" style="position:absolute;top:4px;right:4px;background:rgba(0,0,0,.6);border:none;color:#fff;border-radius:50%;width:20px;height:20px;cursor:pointer;font-size:11px">×</button></div>').join('');
     const uploadId='foto-inp-'+phase;
     const zoneOnclick='document.getElementById(' + JSON.stringify(uploadId) + ').click()';
     const inputOnchange='uploadFotos(' + JSON.stringify(a.id) + ',' + JSON.stringify(phase) + ',this)';
@@ -1659,7 +1704,7 @@ function renderKalkulator() {
   if(!pg) return;
 
   const d = calcData;
-  const vertriebler = S.vertriebler.length > 0 ? S.vertriebler : ['Nisha Mohamed','Rahman Risvi','Ishan Thareeq','M. F. Sarwari','Externer Partner'];
+  const vertriebler = S.vertriebler.length > 0 ? S.vertriebler : ['Nisha Mohamed','Rahman Risvi','Ishan Thareeq','Externer Partner'];
 
   function selOpts(opts, val) {
     return opts.map(o => '<option value="'+o+'"'+(o===val?' selected':'')+'>'+o+'</option>').join('');
