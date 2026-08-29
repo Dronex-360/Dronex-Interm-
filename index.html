@@ -815,8 +815,16 @@ async function loadAuftraege() {
 }
 
 async function loadFotos(id) {
-  const data=await supaFetch('auftrag_fotos','GET',null,'?auftrag_id=eq.'+id+'&order=erstellt_am.asc');
-  auftragFotos=Array.isArray(data)?data:[];
+  // Fotos are stored as JSON in auftraege.fotos field
+  const auftrag = auftraege.find(a=>a.id===id);
+  const fotosObj = JSON.parse((auftrag&&auftrag.fotos)||'{}');
+  // Convert to flat array for KI-Analyse compatibility
+  auftragFotos = [];
+  ['vorher','befund','nachher'].forEach(phase=>{
+    (fotosObj[phase]||[]).forEach(f=>{
+      auftragFotos.push({phase, url:f.url, name:f.name, beschriftung:f.name||phase});
+    });
+  });
 }
 
 async function renderAuftraege() {
@@ -1043,7 +1051,7 @@ async function kiAnalyse(auftragId,btn) {
     const befund=auftragFotos.filter(f=>f.phase==='befund');
     const intro = 'Du bist ein professioneller Drohnen-'+(a.typ==='reinigung'?'Reinigungsexperte':'Inspekteur')+' bei DroneX360 UG. Objekt: '+(a.objekt||'')+' Kunde: '+(a.kundenname||'')+' Befunde: '+(a.befunde||'keine');
     const parts=[{type:'text',text:intro}];
-    const addF=(fotos,lbl)=>{if(fotos.length>0){parts.push({type:'text',text:lbl});fotos.slice(0,3).forEach(f=>{if(f.bild_base64&&f.bild_base64.includes('base64,')){const b64=f.bild_base64.split('base64,')[1];parts.push({type:'image',source:{type:'base64',media_type:f.bild_base64.includes('png')?'image/png':'image/jpeg',data:b64}});}});}};
+    const addF=(fotos,lbl)=>{if(fotos.length>0){parts.push({type:'text',text:lbl});fotos.slice(0,3).forEach(f=>{const url=f.url||f.bild_base64||'';if(url.includes('base64,')){const b64=url.split('base64,')[1];parts.push({type:'image',source:{type:'base64',media_type:url.includes('png')?'image/png':'image/jpeg',data:b64}});}else if(url.startsWith('http')){parts.push({type:'image',source:{type:'url',url:url}});}});}};;
     addF(vorher,'--- VORHER-FOTOS ---');addF(befund,'--- BEFUND-FOTOS ---');addF(nachher,'--- NACHHER-FOTOS ---');
     const promptR='Erstelle eine professionelle Reinigungsanalyse:\n1. VERSCHMUTZUNGSGRAD VORHER (0-100%)\n2. SAUBERKEITSGRAD NACHHER (0-100%)\n3. VERBESSERUNG in Prozentpunkten\n4. ERKANNTE VERSCHMUTZUNGEN\n5. REINIGUNGSERGEBNIS\n6. EMPFEHLUNGEN\n7. FAZIT';
 const promptI='Erstelle eine professionelle Inspektionsanalyse:\n1. BEFUND\u00dcBERSICHT\n2. SCHWEREGRADBEWERTUNG (Kritisch/Mittel/Gering)\n3. VERSCHMUTZUNGSGRAD (0-100%)\n4. EMPFOHLENE MASSNAHMEN\n5. FAZIT';
