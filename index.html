@@ -1953,7 +1953,7 @@ function updateKalk() {
     const active = d['prov'+n+'Active'];
     const name = d['prov'+n+'Name'];
     const pct = parseFloat(d['prov'+n+'Pct'])||10;
-    if(active && name) {
+    if(active) {
       const pb = nettoTemp * (pct/100);
       provGes += pb;
       provs.push({name,pct,betrag:pb});
