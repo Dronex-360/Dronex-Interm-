@@ -2072,49 +2072,97 @@ function fmtE(n) { return (parseFloat(n)||0).toLocaleString('de-DE',{minimumFrac
 
 function kalkExportPDF() {
   const d = calcData;
-  const lohnF=1.20;
-  const pK=d.ma*d.std*d.lohn*lohnF;
-  const ftK=d.ma*d.fahrzeit*d.lohn*lohnF;
-  const kmK=d.km*2*0.35;
-  const dr=d.flug*3.67+25+15;
-  const eq=(calcTyp==='reinigung'?d.material:0)+d.genehm+d.lohn*lohnF;
-  const fix=413+370+350+215+100;
-  const schw=parseFloat(d.schwierigkeit)/100;
-  const basis=pK+ftK+kmK+dr+eq+fix;
-  const schwV=basis*schw;
-  let subK=0,subKm=0;
-  if(d.subActive){if(d.subTyp==='std'||d.subTyp==='tag')subK=d.subRate*d.subHours;else if(d.subTyp==='fix')subK=d.subFix;subKm=d.subKm*2*d.subKmRate;}
-  const kosten=basis+schwV+subK+subKm;
-  const netto=kosten*(1+d.marge/100)-d.rabatt;
-  const brutto=netto*1.19;
-  const datum=new Date().toLocaleDateString('de-DE');
-  const win=window.open('','_blank');
-  win.document.write('<!DOCTYPE html><html><head><meta charset="UTF-8"><title>Kalkulation DroneX360</title><style>body{font-family:Arial,sans-serif;max-width:800px;margin:0 auto;padding:30px;color:#212121}h1{color:#1D6A3E;border-bottom:3px solid #1D6A3E;padding-bottom:8px}h3{color:#2E75B6;font-size:13px;margin:14px 0 4px}table{width:100%;border-collapse:collapse;font-size:12px}td{padding:5px 8px;border:1px solid #e0e0e0}tr:nth-child(even) td{background:#f5f5f5}.tot td{background:#E8F5E9;font-weight:700}.footer{margin-top:40px;padding-top:10px;border-top:1px solid #ccc;font-size:10px;color:#666;text-align:center}</style></head><body>');
-  win.document.write('<div style="display:flex;justify-content:space-between;margin-bottom:20px"><div><div style="font-size:22px;font-weight:700;color:#1D6A3E">DRONEX 360</div></div><div style="text-align:right;font-size:11px"><strong>Auftrags-Kalkulation</strong><br>'+calcTyp+'<br>'+datum+'</div></div>');
+  const lohnF = 1.20;
+  const pKosten = d.ma * d.std * d.lohn * lohnF;
+  const ftKosten = d.ma * d.fahrzeit * d.lohn * lohnF;
+  const kmKosten = d.km * 2 * 0.35;
+  const drohne = d.flug * 3.67 + 25 + 15;
+  const equip = (calcTyp==='reinigung'?d.material:0) + d.genehm + d.lohn * lohnF;
+  const fix = (413+370+350+215+100) / 1;
+  const schwPct = parseFloat(d.schwierigkeit) / 100;
+  const extraFixedTotal = (d.extraFixed||[]).reduce((s,i)=>s+(parseFloat(i.val)||0),0);
+  const extraVarTotal = (d.extraVar||[]).reduce((s,i)=>s+(parseFloat(i.val)||0),0);
+  const basis = pKosten + ftKosten + kmKosten + drohne + equip + fix + extraFixedTotal + extraVarTotal;
+  const schwVal = basis * schwPct;
+
+  // Subunternehmer
+  let subKosten = 0, subKmKosten = 0;
+  if(d.subActive) {
+    if(d.subTyp==='std'||d.subTyp==='tag') subKosten = d.subRate * d.subHours;
+    else if(d.subTyp==='fix') subKosten = d.subFix;
+    subKmKosten = d.subKm * 2 * d.subKmRate;
+  }
+  const basisMitSub = basis + schwVal + subKosten + subKmKosten;
+  const nettoTemp = basisMitSub * (1 + d.marge/100) - d.rabatt;
+
+  // Sub pct
+  if(d.subActive && d.subTyp==='pct') subKosten = nettoTemp * (d.subPct/100);
+
+  // Provision
+  let provGes = 0;
+  const provLines = [];
+  for(let n=1;n<=3;n++) {
+    if(d['prov'+n+'Active']) {
+      const name = d['prov'+n+'Name'] || ('Vertriebler '+n);
+      const pct = parseFloat(d['prov'+n+'Pct'])||10;
+      const pb = nettoTemp * (pct/100);
+      provGes += pb;
+      provLines.push({name, pct, betrag:pb});
+    }
+  }
+
+  const kosten = basisMitSub + provGes + (d.subActive&&d.subTyp==='pct'?subKosten:0);
+  const netto = kosten * (1 + d.marge/100) - d.rabatt;
+  const brutto = netto * 1.19;
+  const datum = new Date().toLocaleDateString('de-DE');
+  const fE = v => (parseFloat(v)||0).toLocaleString('de-DE',{minimumFractionDigits:2,maximumFractionDigits:2})+' €';
+
+  const win = window.open('','_blank');
+  win.document.write('<!DOCTYPE html><html><head><meta charset="UTF-8"><title>Kalkulation DroneX360</title>'
+    +'<style>body{font-family:Arial,sans-serif;max-width:800px;margin:0 auto;padding:30px;color:#212121}'
+    +'h1{color:#1D6A3E;font-size:22px;border-bottom:3px solid #1D6A3E;padding-bottom:8px;margin-bottom:16px}'
+    +'h3{color:#2E75B6;font-size:13px;margin:14px 0 4px;text-transform:uppercase;letter-spacing:.05em}'
+    +'table{width:100%;border-collapse:collapse;font-size:12px;margin-bottom:12px}'
+    +'td{padding:5px 8px;border:1px solid #e0e0e0}'
+    +'tr:nth-child(even) td{background:#f5f5f5}'
+    +'.tot td{background:#E8F5E9;font-weight:700}'
+    +'.price td{background:#1D6A3E;color:#fff;font-weight:700;font-size:14px}'
+    +'.footer{margin-top:40px;padding-top:10px;border-top:1px solid #ccc;font-size:10px;color:#666;text-align:center}'
+    +'@media print{button{display:none}}'
+    +'</style></head><body>');
+
+  win.document.write('<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:20px">'
+    +'<div style="font-size:24px;font-weight:700;color:#1D6A3E">DRONEX 360</div>'
+    +'<div style="text-align:right;font-size:11px;color:#555"><strong>Auftrags-Kalkulation</strong><br>'+(calcTyp==='reinigung'?'Reinigung':'Inspektion')+'<br>'+datum+'</div></div>');
+
   win.document.write('<h1>Kostenaufstellung</h1>');
   if(d.kunde) win.document.write('<p><strong>Kunde:</strong> '+d.kunde+'</p>');
   if(d.objekt) win.document.write('<p><strong>Objekt:</strong> '+d.objekt+'</p>');
+
   win.document.write('<table>');
-  win.document.write('<tr><td>Personal ('+d.ma+' MA × '+d.std+'h × '+d.lohn+'€ + LNK)</td><td style="text-align:right">'+fmtE(pK+ftK)+'</td></tr>');
-  win.document.write('<tr><td>Fahrtkosten ('+d.km*2+' km)</td><td style="text-align:right">'+fmtE(kmK)+'</td></tr>');
-  win.document.write('<tr><td>Drohne M400 (Abschreibung + Verschleiß)</td><td style="text-align:right">'+fmtE(dr)+'</td></tr>');
-  win.document.write('<tr><td>Equipment & Verwaltung</td><td style="text-align:right">'+fmtE(eq)+'</td></tr>');
-  win.document.write('<tr><td>Fixkosten-Anteil</td><td style="text-align:right">'+fmtE(fix)+'</td></tr>');
-  if(schwV>0) win.document.write('<tr><td>Schwierigkeitszuschlag +'+d.schwierigkeit+'%</td><td style="text-align:right">'+fmtE(schwV)+'</td></tr>');
-  if(d.subActive) win.document.write('<tr><td>Subunternehmer: '+(d.subName||'Pilot')+'</td><td style="text-align:right">'+fmtE(subK+subKm)+'</td></tr>');
-  win.document.write('<tr class="tot"><td>Gesamtkosten</td><td style="text-align:right">'+fmtE(kosten)+'</td></tr>');
+  win.document.write('<tr><td>Personal ('+d.ma+' MA × '+d.std+'h × '+d.lohn+'€ + LNK)</td><td style="text-align:right">'+fE(pKosten+ftKosten)+'</td></tr>');
+  win.document.write('<tr><td>Fahrtkosten ('+d.km*2+' km)</td><td style="text-align:right">'+fE(kmKosten)+'</td></tr>');
+  win.document.write('<tr><td>Drohne M400 (Abschreibung + Verschleiß)</td><td style="text-align:right">'+fE(drohne)+'</td></tr>');
+  win.document.write('<tr><td>Equipment & Verwaltung</td><td style="text-align:right">'+fE(equip)+'</td></tr>');
+  win.document.write('<tr><td>Fixkosten-Anteil</td><td style="text-align:right">'+fE(fix)+'</td></tr>');
+  if(extraFixedTotal>0) (d.extraFixed||[]).filter(i=>i.val>0).forEach(i=>win.document.write('<tr><td>'+i.label+'</td><td style="text-align:right">'+fE(i.val)+'</td></tr>'));
+  if(extraVarTotal>0) (d.extraVar||[]).filter(i=>i.val>0).forEach(i=>win.document.write('<tr><td>'+i.label+'</td><td style="text-align:right">'+fE(i.val)+'</td></tr>'));
+  if(schwVal>0) win.document.write('<tr><td>Schwierigkeitszuschlag +'+d.schwierigkeit+'%</td><td style="text-align:right">'+fE(schwVal)+'</td></tr>');
+  if(d.subActive) win.document.write('<tr><td>Subunternehmer: '+(d.subName||'Pilot')+'</td><td style="text-align:right">'+fE(subKosten+subKmKosten)+'</td></tr>');
+  provLines.forEach(p=>win.document.write('<tr><td>Provision: '+p.name+' ('+p.pct+'%)</td><td style="text-align:right">'+fE(p.betrag)+'</td></tr>'));
+  win.document.write('<tr class="tot"><td>Gesamtkosten</td><td style="text-align:right">'+fE(kosten)+'</td></tr>');
   win.document.write('</table>');
+
   win.document.write('<h3>Preisberechnung</h3><table>');
-  win.document.write('<tr><td>Netto (inkl. '+d.marge+'% Marge)</td><td style="text-align:right">'+fmtE(netto)+'</td></tr>');
-  win.document.write('<tr><td>MwSt. 19%</td><td style="text-align:right">'+fmtE(netto*0.19)+'</td></tr>');
-  win.document.write('<tr class="tot"><td>Brutto-Gesamtpreis</td><td style="text-align:right">'+fmtE(brutto)+'</td></tr>');
+  win.document.write('<tr><td>Netto (inkl. '+d.marge+'% Marge)</td><td style="text-align:right">'+fE(netto)+'</td></tr>');
+  win.document.write('<tr><td>MwSt. 19%</td><td style="text-align:right">'+fE(netto*0.19)+'</td></tr>');
+  win.document.write('<tr class="price"><td>Brutto-Gesamtpreis</td><td style="text-align:right">'+fE(brutto)+'</td></tr>');
   win.document.write('</table>');
+
+  win.document.write('<br><button onclick="window.print()" style="padding:8px 16px;background:#1D6A3E;color:#fff;border:none;border-radius:6px;cursor:pointer;font-size:13px">🖸 Drucken / PDF</button>');
   win.document.write('<div class="footer">Dronex360 UG | Griesheimer Str. 48a, 77652 Offenburg | Tel: 0176 63417459 | hello@dronex-360.com | HRB 733050 | USt-ID: DE454000919</div>');
   win.document.write('</body></html>');
   win.document.close();
-  setTimeout(()=>win.print(),500);
 }
 
-</script>
-</body>
-</html>
+>
