@@ -194,6 +194,7 @@ table.t tfoot td{background:var(--greenL);font-weight:700;color:var(--greenM)}
   <button class="nav-btn" id="nav-auftraege" onclick="showPage('auftraege')">📋 Aufträge</button>
   <button class="nav-btn" id="nav-assistent" onclick="showPage('assistent')">🤖 KI-Assistent</button>
   <button class="nav-btn" id="nav-buchhaltung" style="display:none" onclick="showPage('buchhaltung')">💰 Buchhaltung</button>
+  <button class="nav-btn" id="nav-liquiditaet" onclick="showPage('liquiditaet')">📊 Liquidität</button>
   <button class="nav-btn" id="nav-kalkulator" onclick="showPage('kalkulator')">🧮 Kalkulator</button>
   <button class="nav-btn" id="nav-settings" onclick="showPage('settings')">⚙️ Einstellungen</button>
 </div>
@@ -205,6 +206,7 @@ table.t tfoot td{background:var(--greenL);font-weight:700;color:var(--greenM)}
 <div class="page" id="page-auftraege"></div>
 <div class="page" id="page-assistent"></div>
 <div class="page" id="page-buchhaltung"></div>
+<div class="page" id="page-liquiditaet"></div>
 <div class="page" id="page-kalkulator"></div>
 <div class="page" id="page-settings"></div>
 
@@ -501,6 +503,7 @@ function renderPage(p) {
   else if(p==='buchhaltung') renderBuchhaltung();
   else if(p==='settings') renderSettings();
   else if(p==='kalkulator') renderKalkulator();
+  else if(p==='liquiditaet') renderLiquiditaet();
 }
 
 function renderDashboard() {
@@ -900,7 +903,7 @@ function renderAuftragForm(editData) {
 
   const aufCard=mk('div','card');aufCard.innerHTML='<div class="card-title">Auftragsdaten</div>';
   const r1=mkG(2);r1.appendChild(mkF('Auftragsnummer *',mkI('af-nr','text',d.auftragsnummer||genAuftragNr()),''));r1.appendChild(mkF('Datum *',mkI('af-datum','date',d.datum||today()),''));
-  const r2=mkG(2);r2.appendChild(mkF('Mitarbeiter *',mkS('af-mitarbeiter',S.drivers,d.mitarbeiter),''));r2.appendChild(mkF('Status',mkS('af-status',[{v:'offen',l:'Offen'},{v:'in_bearbeitung',l:'In Bearbeitung'},{v:'abgeschlossen',l:'Abgeschlossen'}],d.status||'offen'),''));
+  const r2=mkG(2);r2.appendChild(mkF('Mitarbeiter *',mkS('af-mitarbeiter',S.drivers,d.mitarbeiter),''));r2.appendChild(mkF('Status',mkS('af-status',[{v:'offen',l:'Offen'},{v:'in_bearbeitung',l:'In Bearbeitung'},{v:'abgeschlossen',l:'Abgeschlossen'},{v:'bezahlt',l:'✅ Bezahlt'}],d.status||'offen'),''));
   aufCard.appendChild(r1);aufCard.appendChild(r2);pg.appendChild(aufCard);
 
   const kdCard=mk('div','card');kdCard.innerHTML='<div class="card-title">Kundendaten</div>';
@@ -1132,6 +1135,7 @@ async function buildAuftragDetail() {
     +'<button class="btn btn-grey btn-sm" onclick="renderAuftragFormById(this.dataset.id)" data-id="'+a.id+'">✏️ Bearbeiten</button>'
     +'<button class="btn btn-blue btn-sm" onclick="kiAnalyse(this.dataset.id,this)" data-id="'+a.id+'">🤖 KI-Analyse</button>'
     +'<button class="btn btn-green btn-sm" onclick="auftragView=this.dataset.v;renderAuftraege()" data-v="bericht">📄 Bericht</button>'
+    +'<button class="btn btn-green btn-sm" onclick="showAbschlussModal(\'+a.id+\')">✓ Buchen</button>'
     +'<button class="btn btn-red btn-sm" onclick="deleteAuftrag(this.dataset.id)" data-id="'+a.id+'">× Löschen</button>'
     +'</div></div>'
     +'<div class="g2">'
@@ -2065,7 +2069,8 @@ ${d.flaeche>0||provGes>0||d.subActive?`<div class="g3" style="margin-bottom:10px
   }).join('')}
 </div>
 
-<button class="btn btn-green" style="width:100%;margin-top:4px" onclick="kalkExportPDF()">🖨 Angebot drucken / PDF</button>`;
+<button class="btn btn-green" style="width:100%;margin-top:4px" onclick="kalkExportPDF()">🖨 Angebot drucken / PDF</button>
+<button class="btn btn-blue" style="width:100%;margin-top:6px" onclick="kalkToBuchhaltung()">💰 In Buchhaltung übernehmen</button>`;
 }
 
 function fmtE(n) { return (parseFloat(n)||0).toLocaleString('de-DE',{minimumFractionDigits:2,maximumFractionDigits:2})+' €'; }
@@ -2164,6 +2169,322 @@ function kalkExportPDF() {
   win.document.write('</body></html>');
   win.document.close();
 }
+
+// ============================================================
+// FEATURE 1: KALKULATOR → BUCHHALTUNG SYNC
+// ============================================================
+
+async function kalkToBuchhaltung() {
+  const d = calcData;
+  const monat = getCurrentMonat();
+
+  const lohnF = 1.20;
+  const pKosten = d.ma * d.std * d.lohn * lohnF;
+  const ftKosten = d.ma * d.fahrzeit * d.lohn * lohnF;
+  const kmKosten = d.km * 2 * 0.35;
+  const drohne = d.flug * 3.67 + 25 + 15;
+  const equip = (calcTyp==='reinigung'?d.material:0) + d.genehm + d.lohn * lohnF;
+  const fix = (413+370+350+215+100);
+  const schwPct = parseFloat(d.schwierigkeit)/100;
+  const extraFixed = (d.extraFixed||[]).reduce((s,i)=>s+(parseFloat(i.val)||0),0);
+  const extraVar = (d.extraVar||[]).reduce((s,i)=>s+(parseFloat(i.val)||0),0);
+  const basis = pKosten+ftKosten+kmKosten+drohne+equip+fix+extraFixed+extraVar;
+  const schwVal = basis*schwPct;
+  let subKosten=0;
+  if(d.subActive){
+    if(d.subTyp==='std'||d.subTyp==='tag') subKosten=d.subRate*d.subHours;
+    else if(d.subTyp==='fix') subKosten=d.subFix;
+    subKosten += d.subKm*2*d.subKmRate;
+  }
+  const basisMitSub = basis+schwVal+subKosten;
+  const nettoPreis = basisMitSub*(1+d.marge/100)-d.rabatt;
+
+  let provGes=0;
+  for(let n=1;n<=3;n++){
+    if(d['prov'+n+'Active']){
+      const pct=parseFloat(d['prov'+n+'Pct'])||10;
+      provGes += nettoPreis*(pct/100);
+    }
+  }
+  const kosten = basisMitSub+provGes;
+  const netto = kosten*(1+d.marge/100)-d.rabatt;
+  const gewinn = netto-kosten;
+  const label = (d.kunde||'Auftrag') + (d.objekt?' — '+d.objekt:'');
+
+  const entries = [
+    {typ:'inc', kategorie:'Einnahmen Aufträge', label:'Einnahme: '+label, betrag:netto},
+    {typ:'var', kategorie:'Variable Kosten', label:'Personal: '+label, betrag:pKosten+ftKosten},
+    {typ:'var', kategorie:'Variable Kosten', label:'Fahrt: '+label, betrag:kmKosten},
+    {typ:'var', kategorie:'Variable Kosten', label:'Drohne M400: '+label, betrag:drohne},
+    {typ:'var', kategorie:'Variable Kosten', label:'Equipment: '+label, betrag:equip},
+  ];
+  if(schwVal>0) entries.push({typ:'var',kategorie:'Variable Kosten',label:'Schwierigkeitszuschlag: '+label,betrag:schwVal});
+  if(d.subActive&&subKosten>0) entries.push({typ:'var',kategorie:'Variable Kosten',label:'Subunternehmer '+(d.subName||'Pilot')+': '+label,betrag:subKosten});
+  if(provGes>0) entries.push({typ:'var',kategorie:'Variable Kosten',label:'Provision: '+label,betrag:provGes});
+  (d.extraFixed||[]).filter(i=>i.val>0).forEach(i=>entries.push({typ:'fix',kategorie:'Sonstige Fixkosten',label:i.label+': '+label,betrag:i.val}));
+  (d.extraVar||[]).filter(i=>i.val>0).forEach(i=>entries.push({typ:'var',kategorie:'Variable Kosten',label:i.label+': '+label,betrag:i.val}));
+
+  if(!confirm('Kalkulation für "'+label+'" in Buchhaltung '+monat+' eintragen?\n\nEinnahme: '+fmtE(netto)+'\nKosten: '+fmtE(kosten)+'\nGewinn: '+fmtE(gewinn))) return;
+
+  for(const e of entries){
+    await bSupaSave(monat, e.typ, e.kategorie, e.label, e.betrag, null);
+  }
+
+  // Reset bState so it reloads
+  bState = null;
+  alert('✅ '+entries.length+' Einträge in Buchhaltung '+monat+' übernommen!\n\nEinnahme: '+fmtE(netto)+'\nGewinn: '+fmtE(gewinn));
+}
+
+function getCurrentMonat() {
+  const months = ['Januar','Februar','März','April','Mai','Juni','Juli','August','September','Oktober','November','Dezember'];
+  const bMonths = ['Juli','August','September','Oktober','November','Dezember'];
+  const now = new Date();
+  const m = months[now.getMonth()];
+  return bMonths.includes(m) ? m : bMonths[bMonths.length-1];
+}
+
+// fmtE defined in kalkulator section
+
+// ============================================================
+// FEATURE 2: AUFTRAG ABSCHLIESSEN → BUCHHALTUNG
+// ============================================================
+
+async function auftragAbschliessen(id, nettoBetrag) {
+  const auftrag = auftraege.find(a=>a.id===id);
+  if(!auftrag) return;
+
+  const monat = auftragToMonat(auftrag.datum);
+  const label = (auftrag.kundenname||'Auftrag')+' — '+(auftrag.objekt||auftrag.auftragsnummer);
+
+  if(!confirm('Auftrag "'+label+'" abschließen und als Einnahme in Buchhaltung '+monat+' eintragen?')) return;
+
+  // Update status to bezahlt
+  await supaFetch('auftraege','PATCH',{status:'bezahlt'},'?id=eq.'+id);
+
+  // Add to buchhaltung if betrag provided
+  if(nettoBetrag>0){
+    await bSupaSave(monat,'inc','Einnahmen Aufträge','Einnahme: '+label, nettoBetrag, null);
+    bState = null;
+  }
+
+  await loadAuftraege();
+  currentAuftrag = auftraege.find(a=>a.id===id);
+  auftragView='detail';
+  renderAuftraege();
+  alert('✅ Auftrag abgeschlossen'+(nettoBetrag>0?' und '+fmtE(nettoBetrag)+' in Buchhaltung eingetragen':'')+'!');
+}
+
+function auftragToMonat(datum) {
+  if(!datum) return getCurrentMonat();
+  const d = new Date(datum);
+  const months = ['Januar','Februar','März','April','Mai','Juni','Juli','August','September','Oktober','November','Dezember'];
+  const bMonths = ['Juli','August','September','Oktober','November','Dezember'];
+  const m = months[d.getMonth()];
+  return bMonths.includes(m) ? m : getCurrentMonat();
+}
+
+// ============================================================
+// FEATURE 3: LIQUIDITÄTS-DASHBOARD
+// ============================================================
+
+async function renderLiquiditaet() {
+  const pg = document.getElementById('page-liquiditaet');
+  if(!pg) return;
+
+  pg.innerHTML = '<div style="padding:14px;text-align:center;color:var(--muted)">⏳ Lade Daten…</div>';
+
+  await loadAuftraege();
+  if(!bState) await bSupaLoad();
+
+  const now = new Date();
+  const months = ['Juli','August','September','Oktober','November','Dezember'];
+
+  // Calculate from buchhaltung
+  const monatsDaten = months.map(m=>{
+    const d = bState ? bState[months.indexOf(m)] : null;
+    const einnahmen = d ? d.incItems.reduce((s,i)=>s+(parseFloat(i.val)||0),0) : 0;
+    const fixk = d ? d.fixGroups.reduce((s,g)=>s+g.items.reduce((a,i)=>a+(parseFloat(i.val)||0),0),0) : 0;
+    const vark = d ? d.varItems.reduce((s,i)=>s+(parseFloat(i.val)||0),0) : 0;
+    const kosten = fixk+vark;
+    return {monat:m, einnahmen, kosten, gewinn:einnahmen-kosten};
+  });
+
+  // Auftraege stats
+  const offen = auftraege.filter(a=>a.status==='offen').length;
+  const inArbeit = auftraege.filter(a=>a.status==='in_bearbeitung').length;
+  const abgeschlossen = auftraege.filter(a=>a.status==='abgeschlossen'||a.status==='bezahlt').length;
+
+  const totalEin = monatsDaten.reduce((s,m)=>s+m.einnahmen,0);
+  const totalKos = monatsDaten.reduce((s,m)=>s+m.kosten,0);
+  const totalGew = monatsDaten.reduce((s,m)=>s+m.gewinn,0);
+
+  let html = `<div style="max-width:1100px;margin:0 auto;padding:14px">
+  <h2 style="font-size:18px;font-weight:700;color:var(--grey);margin-bottom:16px">📊 Liquiditäts-Dashboard 2026</h2>
+
+  <div class="g4" style="margin-bottom:16px">
+    <div class="kpi" style="border-left:4px solid var(--greenM)">
+      <div class="k-label">Gesamteinnahmen</div>
+      <div class="k-val" style="color:var(--greenM)">${fmtE(totalEin)}</div>
+      <div class="k-sub">Jul–Dez 2026</div>
+    </div>
+    <div class="kpi" style="border-left:4px solid var(--red)">
+      <div class="k-label">Gesamtkosten</div>
+      <div class="k-val" style="color:var(--red)">${fmtE(totalKos)}</div>
+      <div class="k-sub">Jul–Dez 2026</div>
+    </div>
+    <div class="kpi" style="border-left:4px solid ${totalGew>=0?'var(--greenM)':'var(--red)'}">
+      <div class="k-label">Gewinn/Verlust</div>
+      <div class="k-val" style="color:${totalGew>=0?'var(--greenM)':'var(--red)'}">${fmtE(totalGew)}</div>
+      <div class="k-sub">Jul–Dez 2026</div>
+    </div>
+    <div class="kpi" style="border-left:4px solid var(--blue)">
+      <div class="k-label">Auftragsübersicht</div>
+      <div class="k-val" style="color:var(--blue)">${offen+inArbeit+abgeschlossen}</div>
+      <div class="k-sub">${offen} offen · ${inArbeit} aktiv · ${abgeschlossen} fertig</div>
+    </div>
+  </div>
+
+  <!-- Monats-Tabelle -->
+  <div class="card" style="margin-bottom:14px">
+    <div class="card-title">📅 Monatsübersicht</div>
+    <div style="overflow-x:auto">
+    <table style="width:100%;border-collapse:collapse;font-size:12px">
+      <thead>
+        <tr style="border-bottom:2px solid var(--border)">
+          <th style="text-align:left;padding:8px;color:var(--muted)">Monat</th>
+          <th style="text-align:right;padding:8px;color:var(--greenM)">Einnahmen</th>
+          <th style="text-align:right;padding:8px;color:var(--red)">Kosten</th>
+          <th style="text-align:right;padding:8px;color:var(--blue)">Gewinn/Verlust</th>
+          <th style="text-align:right;padding:8px;color:var(--muted)">Marge %</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${monatsDaten.map(m=>{
+          const marge = m.einnahmen>0?((m.gewinn/m.einnahmen)*100):0;
+          const hasData = m.einnahmen>0||m.kosten>0;
+          return `<tr style="border-bottom:1px solid var(--border);opacity:${hasData?1:0.4}">
+            <td style="padding:8px;font-weight:600">${m.monat} '26</td>
+            <td style="text-align:right;padding:8px;color:var(--greenM)">${fmtE(m.einnahmen)}</td>
+            <td style="text-align:right;padding:8px;color:var(--red)">${fmtE(m.kosten)}</td>
+            <td style="text-align:right;padding:8px;font-weight:600;color:${m.gewinn>=0?'var(--greenM)':'var(--red)'}">${fmtE(m.gewinn)}</td>
+            <td style="text-align:right;padding:8px;color:var(--muted)">${marge.toFixed(1)}%</td>
+          </tr>`;
+        }).join('')}
+      </tbody>
+      <tfoot>
+        <tr style="border-top:2px solid var(--border);font-weight:700">
+          <td style="padding:8px">GESAMT</td>
+          <td style="text-align:right;padding:8px;color:var(--greenM)">${fmtE(totalEin)}</td>
+          <td style="text-align:right;padding:8px;color:var(--red)">${fmtE(totalKos)}</td>
+          <td style="text-align:right;padding:8px;color:${totalGew>=0?'var(--greenM)':'var(--red)'}">${fmtE(totalGew)}</td>
+          <td style="text-align:right;padding:8px;color:var(--muted)">${totalEin>0?((totalGew/totalEin)*100).toFixed(1):0}%</td>
+        </tr>
+      </tfoot>
+    </table>
+    </div>
+  </div>
+
+  <!-- Balkendiagramm -->
+  <div class="card" style="margin-bottom:14px">
+    <div class="card-title">📈 Einnahmen vs. Kosten</div>
+    ${monatsDaten.map(m=>{
+      const max = Math.max(...monatsDaten.map(x=>Math.max(x.einnahmen,x.kosten)))||1;
+      const einPct = Math.round(m.einnahmen/max*100);
+      const kosPct = Math.round(m.kosten/max*100);
+      const hasData = m.einnahmen>0||m.kosten>0;
+      return `<div style="margin-bottom:12px;opacity:${hasData?1:0.4}">
+        <div style="display:flex;justify-content:space-between;font-size:11px;color:var(--muted);margin-bottom:4px">
+          <span style="font-weight:600">${m.monat}</span>
+          <span>${fmtE(m.einnahmen)} / ${fmtE(m.kosten)}</span>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:3px">
+          <div style="height:8px;background:var(--s2);border-radius:4px;overflow:hidden">
+            <div style="height:8px;background:var(--greenM);width:${einPct}%;border-radius:4px;transition:width .3s"></div>
+          </div>
+          <div style="height:8px;background:var(--s2);border-radius:4px;overflow:hidden">
+            <div style="height:8px;background:var(--red);width:${kosPct}%;border-radius:4px;transition:width .3s"></div>
+          </div>
+        </div>
+      </div>`;
+    }).join('')}
+    <div style="display:flex;gap:16px;margin-top:8px;font-size:11px">
+      <span style="color:var(--greenM)">■ Einnahmen</span>
+      <span style="color:var(--red)">■ Kosten</span>
+    </div>
+  </div>
+
+  <!-- Auftrags-Pipeline -->
+  <div class="card" style="margin-bottom:14px">
+    <div class="card-title">🔄 Auftrags-Pipeline & Conversion</div>
+    <div class="g4">
+      <div style="text-align:center;padding:12px;background:var(--s2);border-radius:8px">
+        <div style="font-size:24px;font-weight:700;color:var(--amber)">${offen}</div>
+        <div style="font-size:11px;color:var(--muted)">Offen / Angebote</div>
+      </div>
+      <div style="text-align:center;padding:12px;background:var(--s2);border-radius:8px">
+        <div style="font-size:24px;font-weight:700;color:var(--blue)">${inArbeit}</div>
+        <div style="font-size:11px;color:var(--muted)">In Bearbeitung</div>
+      </div>
+      <div style="text-align:center;padding:12px;background:var(--s2);border-radius:8px">
+        <div style="font-size:24px;font-weight:700;color:var(--greenM)">${abgeschlossen}</div>
+        <div style="font-size:11px;color:var(--muted)">Abgeschlossen</div>
+      </div>
+      <div style="text-align:center;padding:12px;background:var(--s2);border-radius:8px">
+        <div style="font-size:24px;font-weight:700;color:var(--greenM)">${offen+inArbeit+abgeschlossen>0?Math.round(abgeschlossen/(offen+inArbeit+abgeschlossen)*100):0}%</div>
+        <div style="font-size:11px;color:var(--muted)">Conversion Rate</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Steuer Export -->
+  <div class="card">
+    <div class="card-title">📋 Steuer-Export</div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <button class="btn btn-grey btn-sm" onclick="exportSteuerQ3()">📥 Q3 2026 Export</button>
+      <button class="btn btn-grey btn-sm" onclick="exportSteuerQ4()">📥 Q4 2026 Export</button>
+      <button class="btn btn-grey btn-sm" onclick="exportSteuerJahr()">📥 Jahresübersicht 2026</button>
+    </div>
+    <div style="font-size:11px;color:var(--muted);margin-top:8px">CSV-Export für Steuerberater / Lexware</div>
+  </div>
+</div>`;
+
+  pg.innerHTML = html;
+}
+
+// Steuer Export Functions
+function exportSteuerCSV(monate, titel) {
+  if(!bState) { alert('Bitte zuerst Buchhaltung laden.'); return; }
+  const B_MONTHS = ['Juli','August','September','Oktober','November','Dezember'];
+  let csv = 'Monat;Typ;Kategorie;Bezeichnung;Betrag (EUR)\n';
+  monate.forEach(m=>{
+    const mi = B_MONTHS.indexOf(m);
+    if(mi<0||!bState[mi]) return;
+    const d = bState[mi];
+    d.incItems.filter(i=>i.val>0).forEach(i=>csv+=m+';Einnahme;Einnahmen;'+i.label+';'+i.val+'\n');
+    d.fixGroups.forEach(g=>g.items.filter(i=>i.val>0).forEach(i=>csv+=m+';Fixkosten;'+g.label+';'+i.label+';'+i.val+'\n'));
+    d.varItems.filter(i=>i.val>0).forEach(i=>csv+=m+';Variable Kosten;Variable Kosten;'+i.label+';'+i.val+'\n');
+  });
+  const blob = new Blob(['\uFEFF'+csv], {type:'text/csv;charset=utf-8'});
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'DroneX360_'+titel+'.csv';
+  a.click();
+}
+
+function exportSteuerQ3() { exportSteuerCSV(['Juli','August','September'],'Q3_2026'); }
+function exportSteuerQ4() { exportSteuerCSV(['Oktober','November','Dezember'],'Q4_2026'); }
+function exportSteuerJahr() { exportSteuerCSV(['Juli','August','September','Oktober','November','Dezember'],'Jahr_2026'); }
+
+
+function showAbschlussModal(id) {
+  const a = auftraege.find(x=>x.id===id);
+  if(!a) return;
+  const name = (a.kundenname||a.auftragsnummer||'Auftrag');
+  const betrag = prompt('Netto-Betrag der Einnahme (€) für "'+name+'":\n(0 = nur Status ändern)', '');
+  if(betrag === null) return;
+  auftragAbschliessen(id, parseFloat(betrag)||0);
+}
+
 </script>
 </body>
 </html>
