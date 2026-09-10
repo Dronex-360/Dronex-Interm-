@@ -1843,14 +1843,14 @@ function renderKalkulator() {
   <div class="card-title" style="color:#9C27B0">💼 Vertriebler-Provision</div>
   ${[1,2,3].map(n=>`
   <div style="display:flex;align-items:center;gap:8px;padding:7px 10px;background:var(--s2);border:1px solid var(--border);border-radius:8px;margin-bottom:6px">
-    <input type="checkbox" ${d['prov'+n+'Active']?'checked':''} onchange="calcData['prov'+n+'Active']=this.checked;updateKalk()" style="width:14px;height:14px;cursor:pointer;accent-color:#9C27B0"/>
+    <input type="checkbox" ${d['prov'+n+'Active']?'checked':''} onchange="calcData['prov${n}Active']=this.checked;updateKalk()" style="width:14px;height:14px;cursor:pointer;accent-color:#9C27B0"/>
     <select onchange="calcData['prov${n}Name']=this.value;updateKalk()" style="flex:1;border:1px solid var(--border);border-radius:6px;padding:4px 6px;background:var(--s0);color:var(--text);font-size:11px;outline:none">
       ${provSel(n)}
     </select>
     <select onchange="calcData['prov${n}Pct']=this.value;updateKalk()" style="border:1px solid var(--border);border-radius:6px;padding:4px 6px;background:var(--s0);color:var(--text);font-size:11px;outline:none">
       ${pctSel(d['prov'+n+'Pct'])}
     </select>
-    <span id="prov${n}-badge" style="font-size:11px;font-weight:600;padding:2px 8px;border-radius:6px;background:#1A0A2D;color:#CE93D8;white-space:nowrap">—</span>
+    <span id="prov${n}-badge" style="font-size:11px;font-weight:600;padding:2px 8px;border-radius:6px;background:#1A0A2D;color:#CE93D8;white-space:nowrap;min-width:60px;text-align:right">—</span>
   </div>`).join('')}
   <div style="display:flex;justify-content:space-between;font-size:12px;padding:8px 0 0;border-top:1px solid var(--border);margin-top:4px">
     <span style="color:var(--muted)">Provision gesamt</span>
