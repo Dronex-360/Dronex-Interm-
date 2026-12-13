@@ -1659,8 +1659,9 @@ async function bDoLexwareImport() {
     const parts = lines[i].split('|').map(function(p){return p.trim();});
     if(parts.length < 4) continue;
     const name = parts[0], datum = parts[1], zweck = parts[2], betragStr = parts[3];
-    const betrag = Math.abs(parseFloat(betragStr.replace(',','.'))||0);
-    const isInc = betragStr.includes('+') || parseFloat(betragStr.replace(',','.'))||0 > 0;
+    const _num = parseFloat(betragStr.replace(/[^0-9,.\-+]/g,'').replace(/\.(?=\d{3}(\D|$))/g,'').replace(',','.'))||0;
+    const betrag = Math.abs(_num);
+    const isInc = betragStr.indexOf('-')<0 && (betragStr.indexOf('+')>=0 || _num > 0);
     const typ = isInc ? 'inc' : 'var';
     const label = name + (zweck?' - '+zweck:'');
     const kat = isInc ? 'Einnahmen' : 'Variable Kosten';
