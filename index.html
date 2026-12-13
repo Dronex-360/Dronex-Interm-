@@ -1581,7 +1581,7 @@ function bRender() {
   html += '<div style="background:var(--s1);border-radius:12px;width:600px;max-width:100%;max-height:90vh;overflow-y:auto;padding:20px">';
   html += '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px"><h3 style="color:var(--grey)">📥 Lexware Import</h3><button onclick="document.getElementById(&quot;b-lexware-modal&quot;).style.display=&quot;none&quot;" style="background:none;border:none;font-size:20px;cursor:pointer;color:var(--muted)">×</button></div>';
   html += '<p style="font-size:12px;color:var(--muted);margin-bottom:10px">Kontoauszug-Text einfügen (Format: Name | Datum | Zweck | Betrag):</p>';
-  html += '<textarea id="b-lexware-text" style="width:100%;height:200px;border:1.5px solid var(--border);border-radius:8px;padding:10px;background:var(--s2);color:var(--text);font-size:12px;resize:vertical;outline:none" placeholder="Name | Datum | Zweck | Betrag (z.B. Nisha Mohamed | 05.08.2026 | Miete | -250)"></textarea>';
+  html += '<input type="file" accept=".txt,.csv" onchange="bLexwareFile(this)" style="margin-bottom:8px;font-size:12px">'; html += '<textarea id="b-lexware-text" style="width:100%;height:200px;border:1.5px solid var(--border);border-radius:8px;padding:10px;background:var(--s2);color:var(--text);font-size:12px;resize:vertical;outline:none" placeholder="Name | Datum | Zweck | Betrag (z.B. Nisha Mohamed | 05.08.2026 | Miete | -250)"></textarea>';
   html += '<div style="display:flex;gap:8px;margin-top:10px;justify-content:flex-end">';
   html += '<button class="btn btn-grey" onclick="document.getElementById(&quot;b-lexware-modal&quot;).style.display=&quot;none&quot;">Abbrechen</button>';
   html += '<button class="btn btn-green" onclick="bDoLexwareImport()">📥 Importieren</button></div></div></div>';
@@ -1649,31 +1649,69 @@ function bLexwareImport() {
   if(modal) modal.style.display='flex';
 }
 
+function bParseNum(str){
+  const _n = parseFloat(String(str).replace(/[^0-9,.\-+]/g,'').replace(/\.(?=\d{3}(\D|$))/g,'').replace(',','.'))||0;
+  return _n;
+}
+function bParseLexware(text){
+  const rows=[];
+  const raw=text.split(/\r?\n/);
+  // Variante 1: Name | Datum | Zweck | Betrag (auch ; oder Tab)
+  raw.forEach(function(l){
+    if(!l.trim()) return;
+    const parts=l.split(/\s*[|;\t]\s*/).map(function(p){return p.trim();});
+    if(parts.length>=4 && /\d/.test(parts[parts.length-1])){
+      rows.push({name:parts[0],datum:parts[1],zweck:parts.slice(2,parts.length-1).join(' '),betragStr:parts[parts.length-1]});
+    }
+  });
+  if(rows.length) return rows;
+  // Variante 2: roher Lexware-Export (Name, Datum, Zweck, Betrag in einzelnen Zeilen)
+  const L=raw.map(function(x){return x.trim();}).filter(function(x){return x;});
+  for(let i=1;i<L.length;i++){
+    if(/^\d{2}\.\d{2}\.\d{4}$/.test(L[i])){
+      let zweck='', betrag=null;
+      for(let j=i+1;j<Math.min(i+5,L.length);j++){
+        if(/^[+-]?\d{1,3}(\.\d{3})*,\d{2}\s*€?$/.test(L[j])||/^[+-]?\d+,\d{2}\s*€?$/.test(L[j])){betrag=L[j];break;}
+        if(!zweck) zweck=L[j];
+      }
+      if(betrag!==null) rows.push({name:L[i-1],datum:L[i],zweck:zweck.slice(0,80),betragStr:betrag});
+    }
+  }
+  return rows;
+}
+function bLexwareFile(inp){
+  const f=inp.files&&inp.files[0]; if(!f) return;
+  const r=new FileReader();
+  r.onload=function(){ document.getElementById('b-lexware-text').value=r.result; };
+  r.readAsText(f);
+}
 async function bDoLexwareImport() {
   const text = (document.getElementById('b-lexware-text')||{value:''}).value.trim();
   if(!text) return;
-  const monat = B_MONTHS[bTab];
-  const lines = text.split('\n').filter(function(l){return l.trim();});
-  let count = 0;
-  for(let i=0;i<lines.length;i++) {
-    const parts = lines[i].split('|').map(function(p){return p.trim();});
-    if(parts.length < 4) continue;
-    const name = parts[0], datum = parts[1], zweck = parts[2], betragStr = parts[3];
-    const _num = parseFloat(betragStr.replace(/[^0-9,.\-+]/g,'').replace(/\.(?=\d{3}(\D|$))/g,'').replace(',','.'))||0;
-    const betrag = Math.abs(_num);
-    const isInc = betragStr.indexOf('-')<0 && (betragStr.indexOf('+')>=0 || _num > 0);
+  const rows = bParseLexware(text);
+  if(!rows.length){ alert('Keine Buchungen erkannt. Format: Name | Datum | Zweck | Betrag'); return; }
+  let count = 0, skip = 0;
+  for(let i=0;i<rows.length;i++) {
+    const r = rows[i];
+    const num = bParseNum(r.betragStr);
+    const betrag = Math.abs(num);
+    const isInc = r.betragStr.indexOf('-')<0 && (r.betragStr.indexOf('+')>=0 || num > 0);
     const typ = isInc ? 'inc' : 'var';
-    const label = name + (zweck?' - '+zweck:'');
+    const label = r.name + (r.zweck?' - '+r.zweck:'');
     const kat = isInc ? 'Einnahmen' : 'Variable Kosten';
-    const newId = await bSupaSave(monat, typ, kat, label, betrag, null);
-    const d = bState[bTab];
-    if(isInc) d.incItems.push({label:label,val:betrag,dbid:newId});
-    else d.varItems.push({label:label,val:betrag,dbid:newId});
+    let idx = bTab;
+    const m = /^\d{2}\.(\d{2})\.\d{4}/.exec(r.datum);
+    if(m){ const k = parseInt(m[1],10)-7; if(k>=0 && k<B_MONTHS.length) idx = k; }
+    const d = bState[idx];
+    const list = isInc ? d.incItems : d.varItems;
+    if(list.some(function(x){return x.label===label && Math.abs((parseFloat(x.val)||0)-betrag)<0.005;})){ skip++; continue; }
+    const newId = await bSupaSave(B_MONTHS[idx], typ, kat, label, betrag, null);
+    list.push({label:label,val:betrag,dbid:newId});
     count++;
   }
   const modal = document.getElementById('b-lexware-modal');
   if(modal) modal.style.display='none';
-  alert(count+' Einträge importiert und gespeichert ✓');
+  alert(count+' Einträge importiert und gespeichert ✓'+(skip?' ('+skip+' Duplikate übersprungen)':''));
   bRender();
 }
 
